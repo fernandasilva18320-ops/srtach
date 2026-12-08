@@ -645,3 +645,47 @@ body{background:#1b100c;color:#f7eee6}
 .location-map{min-height:340px;border-radius:22px;overflow:hidden;border:1px solid #624432;box-shadow:var(--shadow)}
 .location-map iframe{width:100%;height:340px;border:0;display:block;filter:grayscale(.25) sepia(.12)}
 @media(max-width:760px){.clothing-slide{flex-basis:88%;height:340px}.location-grid{grid-template-columns:1fr}.location-map,.location-map iframe{min-height:280px;height:280px}.store-video-frame{aspect-ratio:9/16;max-height:620px}.hero-grid{gap:24px}}
+
+
+/* =========================================================
+   GALERIA DE FOTOS DOS PRODUTOS — SRTA. CHIC
+========================================================= */
+body.modal-open{overflow:hidden}
+#productModal.active{display:grid}
+.product-modal-layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:28px;align-items:start}
+.product-gallery{min-width:0}
+.product-gallery-main{position:relative;display:grid;place-items:center;overflow:hidden;min-height:300px;aspect-ratio:4/5;border-radius:17px;background:var(--cream-2)}
+.product-gallery-image{width:100%;height:100%;max-height:520px;object-fit:contain;cursor:zoom-in}
+.gallery-arrow{position:absolute;top:50%;z-index:2;display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:50%;background:rgba(255,255,255,.94);color:var(--ink);box-shadow:0 4px 15px rgba(0,0,0,.12);transform:translateY(-50%)}
+.gallery-arrow:disabled{display:none}
+.gallery-prev{left:12px}.gallery-next{right:12px}
+.gallery-counter{position:absolute;right:12px;bottom:12px;padding:5px 10px;border-radius:30px;background:rgba(33,23,19,.72);color:white;font-size:11px;font-weight:700}
+.product-gallery-thumbnails{display:flex;gap:9px;overflow-x:auto;padding:12px 2px 4px}
+.gallery-thumb{flex:0 0 65px;width:65px;height:78px;overflow:hidden;border:2px solid transparent;border-radius:10px;background:var(--cream-2);padding:0}
+.gallery-thumb.active{border-color:var(--gold)}
+.gallery-thumb img{width:100%;height:100%;object-fit:cover}
+.gallery-hint{margin-top:8px;color:var(--muted);font-size:10px;text-align:center}
+.gallery-hint i{margin-right:5px;color:var(--gold)}
+.product-modal-details{padding:12px 4px 4px}
+.product-modal-category{color:var(--gold);font-size:10px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}
+.product-modal-title{margin:10px 0 12px;color:var(--ink);font-family:'Playfair Display',serif;font-size:clamp(25px,3vw,34px);line-height:1.15}
+.product-modal-description{margin-bottom:20px;color:var(--muted);font-size:13px;line-height:1.8}
+.product-modal-price{display:block;margin-bottom:8px;color:var(--brown-dark);font-size:24px}
+.product-modal-stock{margin-bottom:20px;color:#6b9270;font-size:11px;font-weight:700}
+.product-modal-add:disabled{opacity:.5;cursor:not-allowed}
+.product-gallery-empty,.product-gallery-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:300px;border-radius:17px;background:var(--cream-2);color:var(--muted);font-size:13px}
+.product-gallery-empty i{font-size:38px;color:var(--gold)}
+.gallery-zoom-overlay{position:fixed;inset:0;z-index:1300;display:none;align-items:center;justify-content:center;padding:35px;background:rgba(20,13,10,.94)}
+.gallery-zoom-overlay.active{display:flex}
+.gallery-zoom-overlay img{max-width:95vw;max-height:90vh;object-fit:contain}
+.gallery-zoom-close{position:absolute;top:18px;right:20px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:white;color:var(--ink);font-size:20px}
+@media(max-width:700px){
+  #productModal{padding:10px}
+  .modal-content{width:100%;max-height:94dvh;border-radius:18px}
+  #productModalContent{padding:18px}
+  .product-modal-layout{grid-template-columns:1fr;gap:16px}
+  .product-gallery-main{min-height:240px;max-height:55vh}
+  .product-gallery-image{max-height:55vh}
+  .product-modal-details{padding:4px 2px 2px}
+  .product-modal-title{font-size:27px}
+}
