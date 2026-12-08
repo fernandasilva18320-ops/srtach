@@ -1,24 +1,12 @@
 
-/* =========================================================
-   SRTA. CHIC — COISAS DA TATA
-   SCRIPT.JS — PRIMEIRA VERSÃO
-========================================================= */
+
 
 
 /* =========================================================
    1. CONFIGURAÇÃO DO SUPABASE
 ========================================================= */
 
-/*
-    IMPORTANTE:
 
-    Substitua os dois valores abaixo pelas informações
-    do seu projeto Supabase.
-
-    Use a chave pública anon.
-
-    NUNCA coloque a chave service_role neste arquivo.
-*/
 
 const SUPABASE_URL = "https://zentybajdtrctqfinudc.supabase.co";
 
@@ -49,6 +37,8 @@ const STORE_NAME = "Srta. Chic — Coisas da Tata";
 const WHATSAPP_NUMBER = "558199654273";
 
 const PRODUCTS_TABLE = "products";
+
+const PRODUCT_IMAGES_TABLE = "product_images";
 
 const CURRENCY_LOCALE = "pt-BR";
 
@@ -109,19 +99,9 @@ const elements = {
 
     productModal: document.getElementById("productModal"),
 
-    modalClose: document.getElementById("modalClose"),
+    modalClose: document.getElementById("closeProductModal"),
 
-    modalImage: document.getElementById("modalImage"),
-
-    modalCategory: document.getElementById("modalCategory"),
-
-    modalTitle: document.getElementById("modalTitle"),
-
-    modalDescription: document.getElementById("modalDescription"),
-
-    modalPrice: document.getElementById("modalPrice"),
-
-    modalAddButton: document.getElementById("modalAddButton")
+    modalContent: document.getElementById("productModalContent")
 };
 
 
@@ -921,82 +901,150 @@ function closeCart() {
 
 
 /* =========================================================
-   13. MODAL DO PRODUTO
+   13. MODAL DO PRODUTO — GALERIA DE IMAGENS
 ========================================================= */
 
-function openProductModal(productId) {
-    const product = findProductById(productId);
+let selectedProductImages = [];
+let selectedProductImageIndex = 0;
 
-    if (!product || !elementExists(elements.productModal)) {
-        return;
-    }
+async function loadProductImages(product) {
+    let imageRows = [];
 
-    selectedProduct = product;
+    if (supabaseClient) {
+        const { data, error } = await supabaseClient
+            .from(PRODUCT_IMAGES_TABLE)
+            .select("image_url, position")
+            .eq("product_id", product.id)
+            .order("position", { ascending: true });
 
-    const imageURL = getProductImageURL(
-        product.image_url
-    );
-
-    if (elementExists(elements.modalImage)) {
-        if (imageURL) {
-            elements.modalImage.src = imageURL;
-            elements.modalImage.alt = product.name;
-            elements.modalImage.style.display = "block";
-        } else {
-            elements.modalImage.removeAttribute("src");
-            elements.modalImage.alt = "";
-            elements.modalImage.style.display = "none";
+        if (error) {
+            console.warn("Não foi possível carregar a galeria do produto:", error);
+        } else if (Array.isArray(data)) {
+            imageRows = data;
         }
     }
 
-    if (elementExists(elements.modalCategory)) {
-        elements.modalCategory.textContent =
-            product.category || "Produto";
+    selectedProductImages = imageRows
+        .map(row => getProductImageURL(row.image_url))
+        .filter(Boolean);
+
+    // Mantém compatibilidade com produtos que ainda usam products.image_url.
+    const legacyImage = getProductImageURL(product.image_url);
+    if (!selectedProductImages.length && legacyImage) {
+        selectedProductImages = [legacyImage];
+    } else if (legacyImage && !selectedProductImages.includes(legacyImage)) {
+        selectedProductImages.unshift(legacyImage);
     }
 
-    if (elementExists(elements.modalTitle)) {
-        elements.modalTitle.textContent =
-            product.name || "Produto";
-    }
-
-    if (elementExists(elements.modalDescription)) {
-        elements.modalDescription.textContent =
-            product.description || "Confira os detalhes deste produto.";
-    }
-
-    if (elementExists(elements.modalPrice)) {
-        elements.modalPrice.textContent =
-            formatPrice(product.price);
-    }
-
-    if (elementExists(elements.modalAddButton)) {
-        elements.modalAddButton.disabled =
-            Number(product.stock) <= 0;
-
-        elements.modalAddButton.textContent =
-            Number(product.stock) <= 0
-                ? "Produto esgotado"
-                : "Adicionar ao carrinho";
-    }
-
-    elements.productModal.classList.add("active");
-
-    document.body.classList.add("modal-open");
+    selectedProductImageIndex = 0;
 }
 
+function renderProductGallery() {
+    if (!elementExists(elements.modalContent)) return;
+
+    const product = selectedProduct;
+    if (!product) return;
+
+    const images = selectedProductImages;
+    const hasImages = images.length > 0;
+    const currentImage = hasImages ? images[selectedProductImageIndex] : "";
+
+    const galleryHTML = hasImages
+        ? `
+            <div class="product-gallery">
+                <div class="product-gallery-main">
+                    <button type="button" class="gallery-arrow gallery-prev" data-gallery-prev aria-label="Foto anterior" ${images.length <= 1 ? "disabled" : ""}>
+                        <i class="fa-solid fa-chevron-left"></i>
+                    </button>
+                    <img class="product-gallery-image" src="${escapeHTML(currentImage)}" alt="${escapeHTML(product.name || "Imagem do produto")}" data-gallery-zoom>
+                    <button type="button" class="gallery-arrow gallery-next" data-gallery-next aria-label="Próxima foto" ${images.length <= 1 ? "disabled" : ""}>
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                    <span class="gallery-counter">${selectedProductImageIndex + 1} / ${images.length}</span>
+                </div>
+                ${images.length > 1 ? `
+                    <div class="product-gallery-thumbnails" aria-label="Miniaturas das fotos">
+                        ${images.map((url, index) => `
+                            <button type="button" class="gallery-thumb ${index === selectedProductImageIndex ? "active" : ""}" data-gallery-index="${index}" aria-label="Ver foto ${index + 1}">
+                                <img src="${escapeHTML(url)}" alt="Miniatura ${index + 1}" loading="lazy">
+                            </button>
+                        `).join("")}
+                    </div>
+                ` : ""}
+                <p class="gallery-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Clique na foto para ampliar</p>
+            </div>
+        `
+        : `
+            <div class="product-gallery-empty">
+                <i class="fa-solid fa-image"></i>
+                <span>Foto não disponível</span>
+            </div>
+        `;
+
+    elements.modalContent.innerHTML = `
+        <div class="product-modal-layout">
+            ${galleryHTML}
+            <div class="product-modal-details">
+                <span class="product-modal-category">${escapeHTML(product.category || "Produto")}</span>
+                <h2 class="product-modal-title">${escapeHTML(product.name || "Produto")}</h2>
+                <p class="product-modal-description">${escapeHTML(product.description || "Confira os detalhes deste produto.")}</p>
+                <strong class="product-modal-price">${formatPrice(product.price)}</strong>
+                <div class="product-modal-stock">${Number(product.stock) > 0 ? `Disponível: ${Number(product.stock)} unidade(s)` : "Produto esgotado"}</div>
+                <button type="button" class="button button-primary button-full product-modal-add" data-modal-add ${Number(product.stock) <= 0 ? "disabled" : ""}>
+                    ${Number(product.stock) <= 0 ? "Produto esgotado" : "Adicionar ao carrinho"}
+                </button>
+            </div>
+        </div>
+        <div class="gallery-zoom-overlay" data-gallery-zoom-overlay aria-hidden="true">
+            <button type="button" class="gallery-zoom-close" data-gallery-zoom-close aria-label="Fechar imagem ampliada"><i class="fa-solid fa-xmark"></i></button>
+            <img src="${escapeHTML(currentImage)}" alt="${escapeHTML(product.name || "Imagem ampliada")}" data-gallery-zoomed-image>
+        </div>
+    `;
+}
+
+function changeProductGalleryImage(nextIndex) {
+    if (!selectedProductImages.length) return;
+
+    const total = selectedProductImages.length;
+    selectedProductImageIndex = (nextIndex + total) % total;
+    renderProductGallery();
+}
+
+async function openProductModal(productId) {
+    const product = findProductById(productId);
+
+    if (!product || !elementExists(elements.productModal)) return;
+
+    selectedProduct = product;
+    selectedProductImages = [];
+    selectedProductImageIndex = 0;
+
+    if (elementExists(elements.modalContent)) {
+        elements.modalContent.innerHTML = '<div class="product-gallery-loading"><i class="fa-solid fa-spinner fa-spin"></i><span>Carregando fotos...</span></div>';
+    }
+
+    elements.productModal.classList.remove("hidden");
+    elements.productModal.classList.add("active");
+    document.body.classList.add("modal-open");
+
+    await loadProductImages(product);
+
+    // Evita atualizar a janela caso outro produto tenha sido aberto durante a busca.
+    if (selectedProduct && String(selectedProduct.id) === String(product.id)) {
+        renderProductGallery();
+    }
+}
 
 function closeProductModal() {
-    if (!elementExists(elements.productModal)) {
-        return;
-    }
+    if (!elementExists(elements.productModal)) return;
 
     elements.productModal.classList.remove("active");
-
+    elements.productModal.classList.add("hidden");
     document.body.classList.remove("modal-open");
-
     selectedProduct = null;
+    selectedProductImages = [];
+    selectedProductImageIndex = 0;
 }
-
 
 /* =========================================================
    14. PEDIDO PELO WHATSAPP
@@ -1251,24 +1299,46 @@ function setupEvents() {
         elements.productModal.addEventListener(
             "click",
             event => {
-                if (event.target === elements.productModal) {
+                if (event.target.matches(".modal-backdrop")) {
                     closeProductModal();
+                    return;
                 }
-            }
-        );
-    }
 
+                if (event.target.closest("[data-modal-add]")) {
+                    if (selectedProduct) addToCart(selectedProduct.id);
+                    return;
+                }
 
-    /*
-        Adicionar ao carrinho no modal
-    */
+                if (event.target.closest("[data-gallery-prev]")) {
+                    changeProductGalleryImage(selectedProductImageIndex - 1);
+                    return;
+                }
 
-    if (elementExists(elements.modalAddButton)) {
-        elements.modalAddButton.addEventListener(
-            "click",
-            () => {
-                if (selectedProduct) {
-                    addToCart(selectedProduct.id);
+                if (event.target.closest("[data-gallery-next]")) {
+                    changeProductGalleryImage(selectedProductImageIndex + 1);
+                    return;
+                }
+
+                const thumbnail = event.target.closest("[data-gallery-index]");
+                if (thumbnail) {
+                    changeProductGalleryImage(Number(thumbnail.dataset.galleryIndex));
+                    return;
+                }
+
+                if (event.target.closest("[data-gallery-zoom-close]")) {
+                    const zoomOverlay = elements.productModal.querySelector("[data-gallery-zoom-overlay]");
+                    if (zoomOverlay) zoomOverlay.classList.remove("active");
+                    return;
+                }
+
+                if (event.target.closest("[data-gallery-zoom]")) {
+                    const zoomOverlay = elements.productModal.querySelector("[data-gallery-zoom-overlay]");
+                    const zoomedImage = elements.productModal.querySelector("[data-gallery-zoomed-image]");
+                    const currentImage = selectedProductImages[selectedProductImageIndex];
+                    if (zoomOverlay && zoomedImage && currentImage) {
+                        zoomedImage.src = currentImage;
+                        zoomOverlay.classList.add("active");
+                    }
                 }
             }
         );
