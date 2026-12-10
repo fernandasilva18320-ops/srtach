@@ -1,17 +1,12 @@
 
-
-
-
 /* =========================================================
-   1. CONFIGURAÇÃO DO SUPABASE
+   SRTA. CHIC — SCRIPT PRINCIPAL
 ========================================================= */
 
-
+/* 1. CONFIGURAÇÃO DO SUPABASE */
 
 const SUPABASE_URL = "https://zentybajdtrctqfinudc.supabase.co";
-
 const SUPABASE_ANON_KEY = "sb_publishable_0uLVqzKFHplVv1LZq4gesA_bGOetVRa";
-
 
 let supabaseClient = null;
 
@@ -27,119 +22,63 @@ if (
     );
 }
 
-
-/* =========================================================
-   2. CONFIGURAÇÕES DA LOJA
-========================================================= */
+/* 2. CONFIGURAÇÕES DA LOJA */
 
 const STORE_NAME = "Srta. Chic — Coisas da Tata";
-
 const WHATSAPP_NUMBER = "558199654273";
-
 const PRODUCTS_TABLE = "products";
-
 const PRODUCT_IMAGES_TABLE = "product_images";
-
 const CURRENCY_LOCALE = "pt-BR";
-
 const CURRENCY_CODE = "BRL";
 
-
-/* =========================================================
-   3. ESTADO DA APLICAÇÃO
-========================================================= */
+/* 3. ESTADO DA APLICAÇÃO */
 
 let allProducts = [];
-
 let filteredProducts = [];
-
 let cart = [];
-
 let selectedCategory = "Todos";
-
 let selectedProduct = null;
+let selectedProductImages = [];
+let selectedProductImageIndex = 0;
 
-
-/* =========================================================
-   4. ELEMENTOS DO HTML
-========================================================= */
+/* 4. ELEMENTOS DO HTML */
 
 const elements = {
     header: document.getElementById("siteHeader"),
-
     mainNav: document.getElementById("mainNav"),
-
     menuToggle: document.getElementById("menuToggle"),
-
     openCartButton: document.getElementById("openCartButton"),
-
     closeCartButton: document.getElementById("closeCartButton"),
-
     cartCount: document.getElementById("cartCount"),
-
     cartOverlay: document.getElementById("cartOverlay"),
-
     cartDrawer: document.getElementById("cartDrawer"),
-
     cartItems: document.getElementById("cartItems"),
-
     cartSubtotal: document.getElementById("cartSubtotal"),
-
     checkoutButton: document.getElementById("checkoutButton"),
-
     productGrid: document.getElementById("productGrid"),
-
     catalogStatus: document.getElementById("catalogStatus"),
-
     emptyCatalog: document.getElementById("emptyCatalog"),
-
     productSearch: document.getElementById("productSearch"),
-
     productSort: document.getElementById("productSort"),
-
     productModal: document.getElementById("productModal"),
-
     modalClose: document.getElementById("closeProductModal"),
-
     modalContent: document.getElementById("productModalContent")
 };
 
-
-/* =========================================================
-   5. FUNÇÕES AUXILIARES
-========================================================= */
-
-
-/*
-    Verifica se um elemento existe.
-*/
+/* 5. FUNÇÕES AUXILIARES */
 
 function elementExists(element) {
     return element !== null && element !== undefined;
 }
 
-
-/*
-    Formata valores como dinheiro brasileiro.
-*/
-
 function formatPrice(value) {
     const number = Number(value) || 0;
 
-    return new Intl.NumberFormat(
-        CURRENCY_LOCALE,
-        {
-            style: "currency",
-            currency: CURRENCY_CODE
-        }
-    ).format(number);
+    return new Intl.NumberFormat(CURRENCY_LOCALE, {
+        style: "currency",
+        currency: CURRENCY_CODE
+    }).format(number);
 }
-
-
-/*
-    Escapa caracteres especiais para evitar que dados
-    dos produtos sejam interpretados como HTML.
-*/
 
 function escapeHTML(value) {
     return String(value ?? "")
@@ -150,46 +89,23 @@ function escapeHTML(value) {
         .replace(/'/g, "&#039;");
 }
 
-
-/*
-    Exibe uma mensagem de status no catálogo.
-*/
-
 function setCatalogStatus(message) {
     if (elementExists(elements.catalogStatus)) {
         elements.catalogStatus.textContent = message;
     }
 }
 
-
-/*
-    Salva o carrinho no navegador.
-*/
-
 function saveCart() {
     try {
-        localStorage.setItem(
-            "srtaChicCart",
-            JSON.stringify(cart)
-        );
+        localStorage.setItem("srtaChicCart", JSON.stringify(cart));
     } catch (error) {
-        console.warn(
-            "Não foi possível salvar o carrinho.",
-            error
-        );
+        console.warn("Não foi possível salvar o carrinho.", error);
     }
 }
 
-
-/*
-    Carrega o carrinho salvo anteriormente.
-*/
-
 function loadCart() {
     try {
-        const savedCart = localStorage.getItem(
-            "srtaChicCart"
-        );
+        const savedCart = localStorage.getItem("srtaChicCart");
 
         if (!savedCart) {
             cart = [];
@@ -197,39 +113,18 @@ function loadCart() {
         }
 
         const parsedCart = JSON.parse(savedCart);
-
-        cart = Array.isArray(parsedCart)
-            ? parsedCart
-            : [];
+        cart = Array.isArray(parsedCart) ? parsedCart : [];
 
     } catch (error) {
-        console.warn(
-            "Não foi possível carregar o carrinho.",
-            error
-        );
-
+        console.warn("Não foi possível carregar o carrinho.", error);
         cart = [];
     }
 }
 
-
-/*
-    Cria um endereço público para imagens armazenadas
-    no bucket público product-images.
-
-    No campo image_url do produto, você pode usar:
-
-    - Um endereço completo https://...
-    - Um caminho dentro do bucket, como:
-      produtos/vestido.jpg
-*/
-
 function getProductImageURL(imageValue) {
     const image = String(imageValue ?? "").trim();
 
-    if (!image) {
-        return "";
-    }
+    if (!image) return "";
 
     if (
         image.startsWith("http://") ||
@@ -239,46 +134,32 @@ function getProductImageURL(imageValue) {
         return image;
     }
 
-    if (!SUPABASE_URL.startsWith("https://")) {
-        return "";
-    }
+    if (!SUPABASE_URL.startsWith("https://")) return "";
 
     const cleanPath = image.replace(/^\/+/, "");
 
     return `${SUPABASE_URL}/storage/v1/object/public/product-images/${cleanPath}`;
 }
 
-
-/*
-    Retorna uma imagem de substituição quando o produto
-    não possui imagem cadastrada.
-*/
-
 function getPlaceholderImage() {
     return `
-        <div
-            style="
-                display:flex;
-                align-items:center;
-                justify-content:center;
-                width:100%;
-                height:100%;
-                min-height:180px;
-                background:#eee1d4;
-                color:#79503b;
-                font-size:45px;
-            "
-        >
+        <div style="
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            width:100%;
+            height:100%;
+            min-height:180px;
+            background:#eee1d4;
+            color:#79503b;
+            font-size:45px;
+        ">
             <i class="fa-solid fa-bag-shopping"></i>
         </div>
     `;
 }
 
-
-/* =========================================================
-   6. SUPABASE — CARREGAR PRODUTOS
-========================================================= */
-
+/* 6. SUPABASE — CARREGAR PRODUTOS */
 
 async function loadProducts() {
     if (!supabaseClient) {
@@ -290,7 +171,6 @@ async function loadProducts() {
     setCatalogStatus("Carregando produtos com fotos...");
 
     try {
-        // 1. Buscar todos os produtos ativos
         const { data: products, error: productsError } =
             await supabaseClient
                 .from(PRODUCTS_TABLE)
@@ -311,8 +191,6 @@ async function loadProducts() {
             return;
         }
 
-        // 2. Buscar as imagens separadamente
-        // Evita uma consulta muito grande com centenas de IDs
         const { data: imageRowsData, error: imagesError } =
             await supabaseClient
                 .from(PRODUCT_IMAGES_TABLE)
@@ -325,7 +203,6 @@ async function loadProducts() {
             ? imageRowsData
             : [];
 
-        // 3. Organizar as imagens por produto
         const imagesByProduct = new Map();
 
         imageRows.forEach(image => {
@@ -341,7 +218,6 @@ async function loadProducts() {
             imagesByProduct.get(productId).push(image);
         });
 
-        // 4. Mostrar somente produtos ativos que possuem fotos
         allProducts = productList
             .map(product => {
                 const images =
@@ -387,76 +263,21 @@ async function loadProducts() {
         );
     }
 }
-        // 3. Separar as fotos de cada produto
-        const imagesByProduct = new Map();
 
-        imageRows.forEach(image => {
-            const productId = String(image.product_id);
-
-            if (!imagesByProduct.has(productId)) {
-                imagesByProduct.set(productId, []);
-            }
-
-            imagesByProduct.get(productId).push(image);
-        });
-
-        // 4. Manter somente produtos que possuem fotos cadastradas
-        allProducts = productList
-            .map(product => {
-                const images = imagesByProduct.get(String(product.id)) || [];
-
-                return {
-                    ...product,
-                    images,
-                    image_url: images[0]?.image_url || ""
-                };
-            })
-            .filter(product => product.images.length > 0);
-
-        filteredProducts = [...allProducts];
-
-        renderCategoryButtons();
-        applyFilters();
-
-        setCatalogStatus(
-            `${allProducts.length} produto(s) com fotos disponíveis`
-        );
-
-    } catch (error) {
-        console.error("Erro ao carregar produtos e fotos:", error);
-
-        setCatalogStatus("Erro ao carregar produtos. Confira o console.");
-
-        renderProducts([]);
-    }
-}
-
-
-
-/* =========================================================
-   7. CATEGORIAS
-========================================================= */
+/* 7. CATEGORIAS */
 
 function getCategories() {
     const categories = allProducts
         .map(product => String(product.category ?? "").trim())
         .filter(Boolean);
 
-    return [
-        "Todos",
-        ...new Set(categories)
-    ];
+    return ["Todos", ...new Set(categories)];
 }
 
-
 function renderCategoryButtons() {
-    const categoryButtons = document.querySelectorAll(
-        "[data-category]"
-    );
+    const categoryButtons = document.querySelectorAll("[data-category]");
 
-    if (!categoryButtons.length) {
-        return;
-    }
+    if (!categoryButtons.length) return;
 
     const categories = getCategories();
 
@@ -476,19 +297,13 @@ function renderCategoryButtons() {
     });
 }
 
-
 function selectCategory(category) {
     selectedCategory = category;
-
     renderCategoryButtons();
-
     applyFilters();
 }
 
-
-/* =========================================================
-   8. FILTROS E PESQUISA
-========================================================= */
+/* 8. FILTROS E PESQUISA */
 
 function applyFilters() {
     const searchTerm = elementExists(elements.productSearch)
@@ -520,15 +335,11 @@ function applyFilters() {
     });
 
     sortProducts();
-
     renderProducts(filteredProducts);
 }
 
-
 function sortProducts() {
-    if (!elementExists(elements.productSort)) {
-        return;
-    }
+    if (!elementExists(elements.productSort)) return;
 
     const sortValue = elements.productSort.value;
 
@@ -545,25 +356,19 @@ function sortProducts() {
     }
 
     if (sortValue === "name-asc") {
-        filteredProducts.sort(
-            (a, b) =>
-                String(a.name ?? "").localeCompare(
-                    String(b.name ?? ""),
-                    "pt-BR"
-                )
+        filteredProducts.sort((a, b) =>
+            String(a.name ?? "").localeCompare(
+                String(b.name ?? ""),
+                "pt-BR"
+            )
         );
     }
 }
 
-
-/* =========================================================
-   9. RENDERIZAÇÃO DOS PRODUTOS
-========================================================= */
+/* 9. RENDERIZAÇÃO DOS PRODUTOS */
 
 function renderProducts(products) {
-    if (!elementExists(elements.productGrid)) {
-        return;
-    }
+    if (!elementExists(elements.productGrid)) return;
 
     if (!products.length) {
         elements.productGrid.innerHTML = "";
@@ -584,30 +389,19 @@ function renderProducts(products) {
         .join("");
 }
 
-
 function createProductCard(product) {
     const id = escapeHTML(product.id);
-
     const name = escapeHTML(product.name);
 
     const description = escapeHTML(
         product.description || "Confira os detalhes deste produto."
     );
 
-    const category = escapeHTML(
-        product.category || "Produto"
-    );
-
-    const badge = escapeHTML(
-        product.badge || ""
-    );
-
+    const category = escapeHTML(product.category || "Produto");
+    const badge = escapeHTML(product.badge || "");
     const price = formatPrice(product.price);
-
     const stock = Number(product.stock) || 0;
-
     const imageURL = getProductImageURL(product.image_url);
-
     const hasImage = Boolean(imageURL);
 
     const imageHTML = hasImage
@@ -619,20 +413,17 @@ function createProductCard(product) {
                 loading="lazy"
                 onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
             >
-
-            <div
-                style="
-                    display:none;
-                    align-items:center;
-                    justify-content:center;
-                    width:100%;
-                    height:100%;
-                    min-height:180px;
-                    background:#eee1d4;
-                    color:#79503b;
-                    font-size:45px;
-                "
-            >
+            <div style="
+                display:none;
+                align-items:center;
+                justify-content:center;
+                width:100%;
+                height:100%;
+                min-height:180px;
+                background:#eee1d4;
+                color:#79503b;
+                font-size:45px;
+            ">
                 <i class="fa-solid fa-bag-shopping"></i>
             </div>
         `
@@ -646,15 +437,10 @@ function createProductCard(product) {
         ? `<div class="product-stock">Disponível: ${stock} unidade(s)</div>`
         : `<div class="product-stock low">Produto esgotado</div>`;
 
-    const disabledAttribute = stock <= 0
-        ? "disabled"
-        : "";
+    const disabledAttribute = stock <= 0 ? "disabled" : "";
 
     return `
-        <article
-            class="product-card"
-            data-product-id="${id}"
-        >
+        <article class="product-card" data-product-id="${id}">
             <div
                 class="product-image-wrapper"
                 data-open-product="${id}"
@@ -663,27 +449,16 @@ function createProductCard(product) {
                 aria-label="Ver detalhes de ${name}"
             >
                 ${badgeHTML}
-
                 ${imageHTML}
             </div>
 
             <div class="product-info">
-                <div class="product-category">
-                    ${category}
-                </div>
-
-                <h3 class="product-name">
-                    ${name}
-                </h3>
-
-                <p class="product-description">
-                    ${description}
-                </p>
+                <div class="product-category">${category}</div>
+                <h3 class="product-name">${name}</h3>
+                <p class="product-description">${description}</p>
 
                 <div class="product-bottom">
-                    <span class="product-price">
-                        ${price}
-                    </span>
+                    <span class="product-price">${price}</span>
 
                     <button
                         type="button"
@@ -702,10 +477,7 @@ function createProductCard(product) {
     `;
 }
 
-
-/* =========================================================
-   10. BUSCAR PRODUTO PELO ID
-========================================================= */
+/* 10. BUSCAR PRODUTO PELO ID */
 
 function findProductById(productId) {
     return allProducts.find(
@@ -713,10 +485,7 @@ function findProductById(productId) {
     );
 }
 
-
-/* =========================================================
-   11. CARRINHO
-========================================================= */
+/* 11. CARRINHO */
 
 function getCartQuantity() {
     return cart.reduce(
@@ -724,7 +493,6 @@ function getCartQuantity() {
         0
     );
 }
-
 
 function getCartTotal() {
     return cart.reduce(
@@ -736,19 +504,15 @@ function getCartTotal() {
     );
 }
 
-
 function addToCart(productId, quantity = 1) {
     const product = findProductById(productId);
 
-    if (!product) {
-        return;
-    }
+    if (!product) return;
 
     const stock = Number(product.stock) || 0;
 
     if (stock <= 0) {
         alert("Este produto está esgotado.");
-
         return;
     }
 
@@ -764,7 +528,6 @@ function addToCart(productId, quantity = 1) {
             alert(
                 `Você pode adicionar no máximo ${stock} unidade(s) deste produto.`
             );
-
             return;
         }
 
@@ -782,16 +545,11 @@ function addToCart(productId, quantity = 1) {
     }
 
     saveCart();
-
     renderCart();
-
     openCart();
 
-    showTemporaryMessage(
-        "Produto adicionado ao carrinho!"
-    );
+    showTemporaryMessage("Produto adicionado ao carrinho!");
 }
-
 
 function removeFromCart(productId) {
     cart = cart.filter(
@@ -799,19 +557,15 @@ function removeFromCart(productId) {
     );
 
     saveCart();
-
     renderCart();
 }
-
 
 function changeCartQuantity(productId, change) {
     const item = cart.find(
         item => String(item.id) === String(productId)
     );
 
-    if (!item) {
-        return;
-    }
+    if (!item) return;
 
     const product = findProductById(productId);
 
@@ -824,7 +578,6 @@ function changeCartQuantity(productId, change) {
 
     if (newQuantity <= 0) {
         removeFromCart(productId);
-
         return;
     }
 
@@ -832,17 +585,13 @@ function changeCartQuantity(productId, change) {
         alert(
             `Você pode adicionar no máximo ${stock} unidade(s) deste produto.`
         );
-
         return;
     }
 
     item.quantity = newQuantity;
-
     saveCart();
-
     renderCart();
 }
-
 
 function renderCart() {
     if (elementExists(elements.cartCount)) {
@@ -850,22 +599,16 @@ function renderCart() {
     }
 
     if (elementExists(elements.cartSubtotal)) {
-        elements.cartSubtotal.textContent = formatPrice(
-            getCartTotal()
-        );
+        elements.cartSubtotal.textContent = formatPrice(getCartTotal());
     }
 
-    if (!elementExists(elements.cartItems)) {
-        return;
-    }
+    if (!elementExists(elements.cartItems)) return;
 
     if (!cart.length) {
         elements.cartItems.innerHTML = `
             <div class="empty-cart">
                 <i class="fa-solid fa-bag-shopping"></i>
-
                 <h3>Seu carrinho está vazio</h3>
-
                 <p>Adicione produtos para começar seu pedido.</p>
             </div>
         `;
@@ -886,11 +629,8 @@ function renderCart() {
         .join("");
 }
 
-
 function createCartItem(item) {
-    const imageURL = getProductImageURL(
-        item.image_url
-    );
+    const imageURL = getProductImageURL(item.image_url);
 
     const imageHTML = imageURL
         ? `
@@ -901,16 +641,13 @@ function createCartItem(item) {
             >
         `
         : `
-            <div
-                class="cart-item-image"
-                style="
-                    display:flex;
-                    align-items:center;
-                    justify-content:center;
-                    color:#79503b;
-                    font-size:25px;
-                "
-            >
+            <div class="cart-item-image" style="
+                display:flex;
+                align-items:center;
+                justify-content:center;
+                color:#79503b;
+                font-size:25px;
+            ">
                 <i class="fa-solid fa-bag-shopping"></i>
             </div>
         `;
@@ -938,9 +675,7 @@ function createCartItem(item) {
                         <i class="fa-solid fa-minus"></i>
                     </button>
 
-                    <span class="quantity-value">
-                        ${item.quantity}
-                    </span>
+                    <span class="quantity-value">${item.quantity}</span>
 
                     <button
                         type="button"
@@ -965,10 +700,7 @@ function createCartItem(item) {
     `;
 }
 
-
-/* =========================================================
-   12. ABRIR E FECHAR O CARRINHO
-========================================================= */
+/* 12. ABRIR E FECHAR O CARRINHO */
 
 function openCart() {
     if (elementExists(elements.cartOverlay)) {
@@ -982,7 +714,6 @@ function openCart() {
     document.body.classList.add("cart-open");
 }
 
-
 function closeCart() {
     if (elementExists(elements.cartOverlay)) {
         elements.cartOverlay.classList.remove("active");
@@ -995,13 +726,7 @@ function closeCart() {
     document.body.classList.remove("cart-open");
 }
 
-
-/* =========================================================
-   13. MODAL DO PRODUTO — GALERIA DE IMAGENS
-========================================================= */
-
-let selectedProductImages = [];
-let selectedProductImageIndex = 0;
+/* 13. MODAL DO PRODUTO — GALERIA DE IMAGENS */
 
 async function loadProductImages(product) {
     let imageRows = [];
@@ -1014,7 +739,10 @@ async function loadProductImages(product) {
             .order("position", { ascending: true });
 
         if (error) {
-            console.warn("Não foi possível carregar a galeria do produto:", error);
+            console.warn(
+                "Não foi possível carregar a galeria do produto:",
+                error
+            );
         } else if (Array.isArray(data)) {
             imageRows = data;
         }
@@ -1024,11 +752,14 @@ async function loadProductImages(product) {
         .map(row => getProductImageURL(row.image_url))
         .filter(Boolean);
 
-    // Mantém compatibilidade com produtos que ainda usam products.image_url.
     const legacyImage = getProductImageURL(product.image_url);
+
     if (!selectedProductImages.length && legacyImage) {
         selectedProductImages = [legacyImage];
-    } else if (legacyImage && !selectedProductImages.includes(legacyImage)) {
+    } else if (
+        legacyImage &&
+        !selectedProductImages.includes(legacyImage)
+    ) {
         selectedProductImages.unshift(legacyImage);
     }
 
@@ -1043,31 +774,70 @@ function renderProductGallery() {
 
     const images = selectedProductImages;
     const hasImages = images.length > 0;
-    const currentImage = hasImages ? images[selectedProductImageIndex] : "";
+
+    const currentImage = hasImages
+        ? images[selectedProductImageIndex]
+        : "";
 
     const galleryHTML = hasImages
         ? `
             <div class="product-gallery">
                 <div class="product-gallery-main">
-                    <button type="button" class="gallery-arrow gallery-prev" data-gallery-prev aria-label="Foto anterior" ${images.length <= 1 ? "disabled" : ""}>
+                    <button
+                        type="button"
+                        class="gallery-arrow gallery-prev"
+                        data-gallery-prev
+                        aria-label="Foto anterior"
+                        ${images.length <= 1 ? "disabled" : ""}
+                    >
                         <i class="fa-solid fa-chevron-left"></i>
                     </button>
-                    <img class="product-gallery-image" src="${escapeHTML(currentImage)}" alt="${escapeHTML(product.name || "Imagem do produto")}" data-gallery-zoom>
-                    <button type="button" class="gallery-arrow gallery-next" data-gallery-next aria-label="Próxima foto" ${images.length <= 1 ? "disabled" : ""}>
+
+                    <img
+                        class="product-gallery-image"
+                        src="${escapeHTML(currentImage)}"
+                        alt="${escapeHTML(product.name || "Imagem do produto")}"
+                        data-gallery-zoom
+                    >
+
+                    <button
+                        type="button"
+                        class="gallery-arrow gallery-next"
+                        data-gallery-next
+                        aria-label="Próxima foto"
+                        ${images.length <= 1 ? "disabled" : ""}
+                    >
                         <i class="fa-solid fa-chevron-right"></i>
                     </button>
-                    <span class="gallery-counter">${selectedProductImageIndex + 1} / ${images.length}</span>
+
+                    <span class="gallery-counter">
+                        ${selectedProductImageIndex + 1} / ${images.length}
+                    </span>
                 </div>
+
                 ${images.length > 1 ? `
                     <div class="product-gallery-thumbnails" aria-label="Miniaturas das fotos">
                         ${images.map((url, index) => `
-                            <button type="button" class="gallery-thumb ${index === selectedProductImageIndex ? "active" : ""}" data-gallery-index="${index}" aria-label="Ver foto ${index + 1}">
-                                <img src="${escapeHTML(url)}" alt="Miniatura ${index + 1}" loading="lazy">
+                            <button
+                                type="button"
+                                class="gallery-thumb ${index === selectedProductImageIndex ? "active" : ""}"
+                                data-gallery-index="${index}"
+                                aria-label="Ver foto ${index + 1}"
+                            >
+                                <img
+                                    src="${escapeHTML(url)}"
+                                    alt="Miniatura ${index + 1}"
+                                    loading="lazy"
+                                >
                             </button>
                         `).join("")}
                     </div>
                 ` : ""}
-                <p class="gallery-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Clique na foto para ampliar</p>
+
+                <p class="gallery-hint">
+                    <i class="fa-solid fa-magnifying-glass-plus"></i>
+                    Clique na foto para ampliar
+                </p>
             </div>
         `
         : `
@@ -1080,20 +850,62 @@ function renderProductGallery() {
     elements.modalContent.innerHTML = `
         <div class="product-modal-layout">
             ${galleryHTML}
+
             <div class="product-modal-details">
-                <span class="product-modal-category">${escapeHTML(product.category || "Produto")}</span>
-                <h2 class="product-modal-title">${escapeHTML(product.name || "Produto")}</h2>
-                <p class="product-modal-description">${escapeHTML(product.description || "Confira os detalhes deste produto.")}</p>
-                <strong class="product-modal-price">${formatPrice(product.price)}</strong>
-                <div class="product-modal-stock">${Number(product.stock) > 0 ? `Disponível: ${Number(product.stock)} unidade(s)` : "Produto esgotado"}</div>
-                <button type="button" class="button button-primary button-full product-modal-add" data-modal-add ${Number(product.stock) <= 0 ? "disabled" : ""}>
-                    ${Number(product.stock) <= 0 ? "Produto esgotado" : "Adicionar ao carrinho"}
+                <span class="product-modal-category">
+                    ${escapeHTML(product.category || "Produto")}
+                </span>
+
+                <h2 class="product-modal-title">
+                    ${escapeHTML(product.name || "Produto")}
+                </h2>
+
+                <p class="product-modal-description">
+                    ${escapeHTML(product.description || "Confira os detalhes deste produto.")}
+                </p>
+
+                <strong class="product-modal-price">
+                    ${formatPrice(product.price)}
+                </strong>
+
+                <div class="product-modal-stock">
+                    ${Number(product.stock) > 0
+                        ? `Disponível: ${Number(product.stock)} unidade(s)`
+                        : "Produto esgotado"}
+                </div>
+
+                <button
+                    type="button"
+                    class="button button-primary button-full product-modal-add"
+                    data-modal-add
+                    ${Number(product.stock) <= 0 ? "disabled" : ""}
+                >
+                    ${Number(product.stock) <= 0
+                        ? "Produto esgotado"
+                        : "Adicionar ao carrinho"}
                 </button>
             </div>
         </div>
-        <div class="gallery-zoom-overlay" data-gallery-zoom-overlay aria-hidden="true">
-            <button type="button" class="gallery-zoom-close" data-gallery-zoom-close aria-label="Fechar imagem ampliada"><i class="fa-solid fa-xmark"></i></button>
-            <img src="${escapeHTML(currentImage)}" alt="${escapeHTML(product.name || "Imagem ampliada")}" data-gallery-zoomed-image>
+
+        <div
+            class="gallery-zoom-overlay"
+            data-gallery-zoom-overlay
+            aria-hidden="true"
+        >
+            <button
+                type="button"
+                class="gallery-zoom-close"
+                data-gallery-zoom-close
+                aria-label="Fechar imagem ampliada"
+            >
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <img
+                src="${escapeHTML(currentImage)}"
+                alt="${escapeHTML(product.name || "Imagem ampliada")}"
+                data-gallery-zoomed-image
+            >
         </div>
     `;
 }
@@ -1102,7 +914,9 @@ function changeProductGalleryImage(nextIndex) {
     if (!selectedProductImages.length) return;
 
     const total = selectedProductImages.length;
+
     selectedProductImageIndex = (nextIndex + total) % total;
+
     renderProductGallery();
 }
 
@@ -1116,7 +930,12 @@ async function openProductModal(productId) {
     selectedProductImageIndex = 0;
 
     if (elementExists(elements.modalContent)) {
-        elements.modalContent.innerHTML = '<div class="product-gallery-loading"><i class="fa-solid fa-spinner fa-spin"></i><span>Carregando fotos...</span></div>';
+        elements.modalContent.innerHTML = `
+            <div class="product-gallery-loading">
+                <i class="fa-solid fa-spinner fa-spin"></i>
+                <span>Carregando fotos...</span>
+            </div>
+        `;
     }
 
     elements.productModal.classList.remove("hidden");
@@ -1125,8 +944,10 @@ async function openProductModal(productId) {
 
     await loadProductImages(product);
 
-    // Evita atualizar a janela caso outro produto tenha sido aberto durante a busca.
-    if (selectedProduct && String(selectedProduct.id) === String(product.id)) {
+    if (
+        selectedProduct &&
+        String(selectedProduct.id) === String(product.id)
+    ) {
         renderProductGallery();
     }
 }
@@ -1136,25 +957,23 @@ function closeProductModal() {
 
     elements.productModal.classList.remove("active");
     elements.productModal.classList.add("hidden");
+
     document.body.classList.remove("modal-open");
+
     selectedProduct = null;
     selectedProductImages = [];
     selectedProductImageIndex = 0;
 }
 
-/* =========================================================
-   14. PEDIDO PELO WHATSAPP
-========================================================= */
+/* 14. PEDIDO PELO WHATSAPP */
 
 function createWhatsAppMessage() {
-    if (!cart.length) {
-        return "";
-    }
+    if (!cart.length) return "";
 
-    let message = `Olá! Gostaria de fazer um pedido na ${STORE_NAME}.\n\n`;
+    let message =
+        `Olá! Gostaria de fazer um pedido na ${STORE_NAME}.\n\n`;
 
     message += "*MEU PEDIDO*\n";
-
     message += "--------------------------\n";
 
     cart.forEach(item => {
@@ -1166,24 +985,19 @@ function createWhatsAppMessage() {
     });
 
     message += "--------------------------\n";
-
     message += `*Total: ${formatPrice(getCartTotal())}*\n\n`;
-
     message += "Gostaria de receber as informações para finalizar o pedido.";
 
     return message;
 }
 
-
 function checkoutViaWhatsApp() {
     if (!cart.length) {
         alert("Seu carrinho está vazio.");
-
         return;
     }
 
     const message = createWhatsAppMessage();
-
     const encodedMessage = encodeURIComponent(message);
 
     const whatsappURL =
@@ -1196,10 +1010,7 @@ function checkoutViaWhatsApp() {
     );
 }
 
-
-/* =========================================================
-   15. MENSAGEM TEMPORÁRIA
-========================================================= */
+/* 15. MENSAGEM TEMPORÁRIA */
 
 function showTemporaryMessage(message) {
     let notification = document.getElementById(
@@ -1228,27 +1039,19 @@ function showTemporaryMessage(message) {
     }
 
     notification.textContent = message;
-
     notification.style.display = "block";
 
-    window.clearTimeout(
-        notification.hideTimer
-    );
+    window.clearTimeout(notification.hideTimer);
 
     notification.hideTimer = window.setTimeout(() => {
         notification.style.display = "none";
     }, 2500);
 }
 
-
-/* =========================================================
-   16. MENU MOBILE
-========================================================= */
+/* 16. MENU MOBILE */
 
 function toggleMobileMenu() {
-    if (!elementExists(elements.mainNav)) {
-        return;
-    }
+    if (!elementExists(elements.mainNav)) return;
 
     elements.mainNav.classList.toggle("active");
 
@@ -1263,30 +1066,19 @@ function toggleMobileMenu() {
     }
 }
 
-
 function closeMobileMenu() {
     if (elementExists(elements.mainNav)) {
         elements.mainNav.classList.remove("active");
     }
 
     if (elementExists(elements.menuToggle)) {
-        elements.menuToggle.setAttribute(
-            "aria-expanded",
-            "false"
-        );
+        elements.menuToggle.setAttribute("aria-expanded", "false");
     }
 }
 
-
-/* =========================================================
-   17. EVENTOS DOS ELEMENTOS
-========================================================= */
+/* 17. EVENTOS DOS ELEMENTOS */
 
 function setupEvents() {
-    /*
-        Menu mobile
-    */
-
     if (elementExists(elements.menuToggle)) {
         elements.menuToggle.addEventListener(
             "click",
@@ -1294,58 +1086,25 @@ function setupEvents() {
         );
     }
 
-
-    /*
-        Fechar menu ao clicar em um link
-    */
-
     if (elementExists(elements.mainNav)) {
         elements.mainNav
             .querySelectorAll("a")
             .forEach(link => {
-                link.addEventListener(
-                    "click",
-                    closeMobileMenu
-                );
+                link.addEventListener("click", closeMobileMenu);
             });
     }
 
-
-    /*
-        Abrir carrinho
-    */
-
     if (elementExists(elements.openCartButton)) {
-        elements.openCartButton.addEventListener(
-            "click",
-            openCart
-        );
+        elements.openCartButton.addEventListener("click", openCart);
     }
-
-
-    /*
-        Fechar carrinho
-    */
 
     if (elementExists(elements.closeCartButton)) {
-        elements.closeCartButton.addEventListener(
-            "click",
-            closeCart
-        );
+        elements.closeCartButton.addEventListener("click", closeCart);
     }
-
 
     if (elementExists(elements.cartOverlay)) {
-        elements.cartOverlay.addEventListener(
-            "click",
-            closeCart
-        );
+        elements.cartOverlay.addEventListener("click", closeCart);
     }
-
-
-    /*
-        Finalizar pedido
-    */
 
     if (elementExists(elements.checkoutButton)) {
         elements.checkoutButton.addEventListener(
@@ -1354,34 +1113,13 @@ function setupEvents() {
         );
     }
 
-
-    /*
-        Pesquisa
-    */
-
     if (elementExists(elements.productSearch)) {
-        elements.productSearch.addEventListener(
-            "input",
-            applyFilters
-        );
+        elements.productSearch.addEventListener("input", applyFilters);
     }
-
-
-    /*
-        Ordenação
-    */
 
     if (elementExists(elements.productSort)) {
-        elements.productSort.addEventListener(
-            "change",
-            applyFilters
-        );
+        elements.productSort.addEventListener("change", applyFilters);
     }
-
-
-    /*
-        Modal
-    */
 
     if (elementExists(elements.modalClose)) {
         elements.modalClose.addEventListener(
@@ -1390,175 +1128,145 @@ function setupEvents() {
         );
     }
 
-
     if (elementExists(elements.productModal)) {
-        elements.productModal.addEventListener(
-            "click",
-            event => {
-                if (event.target.matches(".modal-backdrop")) {
-                    closeProductModal();
-                    return;
+        elements.productModal.addEventListener("click", event => {
+            if (event.target.matches(".modal-backdrop")) {
+                closeProductModal();
+                return;
+            }
+
+            if (event.target.closest("[data-modal-add]")) {
+                if (selectedProduct) {
+                    addToCart(selectedProduct.id);
+                }
+                return;
+            }
+
+            if (event.target.closest("[data-gallery-prev]")) {
+                changeProductGalleryImage(
+                    selectedProductImageIndex - 1
+                );
+                return;
+            }
+
+            if (event.target.closest("[data-gallery-next]")) {
+                changeProductGalleryImage(
+                    selectedProductImageIndex + 1
+                );
+                return;
+            }
+
+            const thumbnail =
+                event.target.closest("[data-gallery-index]");
+
+            if (thumbnail) {
+                changeProductGalleryImage(
+                    Number(thumbnail.dataset.galleryIndex)
+                );
+                return;
+            }
+
+            if (event.target.closest("[data-gallery-zoom-close]")) {
+                const zoomOverlay = elements.productModal.querySelector(
+                    "[data-gallery-zoom-overlay]"
+                );
+
+                if (zoomOverlay) {
+                    zoomOverlay.classList.remove("active");
                 }
 
-                if (event.target.closest("[data-modal-add]")) {
-                    if (selectedProduct) addToCart(selectedProduct.id);
-                    return;
-                }
+                return;
+            }
 
-                if (event.target.closest("[data-gallery-prev]")) {
-                    changeProductGalleryImage(selectedProductImageIndex - 1);
-                    return;
-                }
+            if (event.target.closest("[data-gallery-zoom]")) {
+                const zoomOverlay = elements.productModal.querySelector(
+                    "[data-gallery-zoom-overlay]"
+                );
 
-                if (event.target.closest("[data-gallery-next]")) {
-                    changeProductGalleryImage(selectedProductImageIndex + 1);
-                    return;
-                }
+                const zoomedImage = elements.productModal.querySelector(
+                    "[data-gallery-zoomed-image]"
+                );
 
-                const thumbnail = event.target.closest("[data-gallery-index]");
-                if (thumbnail) {
-                    changeProductGalleryImage(Number(thumbnail.dataset.galleryIndex));
-                    return;
-                }
+                const currentImage =
+                    selectedProductImages[selectedProductImageIndex];
 
-                if (event.target.closest("[data-gallery-zoom-close]")) {
-                    const zoomOverlay = elements.productModal.querySelector("[data-gallery-zoom-overlay]");
-                    if (zoomOverlay) zoomOverlay.classList.remove("active");
-                    return;
-                }
-
-                if (event.target.closest("[data-gallery-zoom]")) {
-                    const zoomOverlay = elements.productModal.querySelector("[data-gallery-zoom-overlay]");
-                    const zoomedImage = elements.productModal.querySelector("[data-gallery-zoomed-image]");
-                    const currentImage = selectedProductImages[selectedProductImageIndex];
-                    if (zoomOverlay && zoomedImage && currentImage) {
-                        zoomedImage.src = currentImage;
-                        zoomOverlay.classList.add("active");
-                    }
+                if (zoomOverlay && zoomedImage && currentImage) {
+                    zoomedImage.src = currentImage;
+                    zoomOverlay.classList.add("active");
                 }
             }
-        );
+        });
     }
 
+    document.addEventListener("click", event => {
+        const categoryButton =
+            event.target.closest("[data-category]");
 
-    /*
-        Categorias
-    */
-
-    document.addEventListener(
-        "click",
-        event => {
-            const categoryButton =
-                event.target.closest("[data-category]");
-
-            if (categoryButton) {
-                selectCategory(
-                    categoryButton.dataset.category
-                );
-            }
+        if (categoryButton) {
+            selectCategory(categoryButton.dataset.category);
         }
-    );
+    });
 
+    document.addEventListener("click", event => {
+        const addButton =
+            event.target.closest("[data-add-product]");
 
-    /*
-        Botões de adicionar, abrir detalhes e
-        controles do carrinho.
-    */
-
-    document.addEventListener(
-        "click",
-        event => {
-            const addButton =
-                event.target.closest("[data-add-product]");
-
-            if (addButton) {
-                addToCart(
-                    addButton.dataset.addProduct
-                );
-
-                return;
-            }
-
-
-            const openProductButton =
-                event.target.closest("[data-open-product]");
-
-            if (openProductButton) {
-                openProductModal(
-                    openProductButton.dataset.openProduct
-                );
-
-                return;
-            }
-
-
-            const increaseButton =
-                event.target.closest("[data-increase-item]");
-
-            if (increaseButton) {
-                changeCartQuantity(
-                    increaseButton.dataset.increaseItem,
-                    1
-                );
-
-                return;
-            }
-
-
-            const decreaseButton =
-                event.target.closest("[data-decrease-item]");
-
-            if (decreaseButton) {
-                changeCartQuantity(
-                    decreaseButton.dataset.decreaseItem,
-                    -1
-                );
-
-                return;
-            }
-
-
-            const removeButton =
-                event.target.closest("[data-remove-item]");
-
-            if (removeButton) {
-                removeFromCart(
-                    removeButton.dataset.removeItem
-                );
-            }
+        if (addButton) {
+            addToCart(addButton.dataset.addProduct);
+            return;
         }
-    );
 
+        const openProductButton =
+            event.target.closest("[data-open-product]");
 
-    /*
-        Tecla ESC fecha modal e carrinho.
-    */
-
-    document.addEventListener(
-        "keydown",
-        event => {
-            if (event.key !== "Escape") {
-                return;
-            }
-
-            closeCart();
-
-            closeProductModal();
-
-            closeMobileMenu();
+        if (openProductButton) {
+            openProductModal(openProductButton.dataset.openProduct);
+            return;
         }
-    );
+
+        const increaseButton =
+            event.target.closest("[data-increase-item]");
+
+        if (increaseButton) {
+            changeCartQuantity(
+                increaseButton.dataset.increaseItem,
+                1
+            );
+            return;
+        }
+
+        const decreaseButton =
+            event.target.closest("[data-decrease-item]");
+
+        if (decreaseButton) {
+            changeCartQuantity(
+                decreaseButton.dataset.decreaseItem,
+                -1
+            );
+            return;
+        }
+
+        const removeButton =
+            event.target.closest("[data-remove-item]");
+
+        if (removeButton) {
+            removeFromCart(removeButton.dataset.removeItem);
+        }
+    });
+
+    document.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+
+        closeCart();
+        closeProductModal();
+        closeMobileMenu();
+    });
 }
 
-
-/* =========================================================
-   18. CABEÇALHO AO ROLAR A PÁGINA
-========================================================= */
+/* 18. CABEÇALHO AO ROLAR A PÁGINA */
 
 function setupScrollHeader() {
-    if (!elementExists(elements.header)) {
-        return;
-    }
+    if (!elementExists(elements.header)) return;
 
     function updateHeader() {
         elements.header.classList.toggle(
@@ -1567,40 +1275,26 @@ function setupScrollHeader() {
         );
     }
 
-    window.addEventListener(
-        "scroll",
-        updateHeader,
-        {
-            passive: true
-        }
-    );
+    window.addEventListener("scroll", updateHeader, {
+        passive: true
+    });
 
     updateHeader();
 }
 
-
-/* =========================================================
-   19. INICIALIZAÇÃO
-========================================================= */
+/* 19. INICIALIZAÇÃO */
 
 async function initializeApp() {
     loadCart();
-
     setupEvents();
-
     setupScrollHeader();
-
     renderCart();
 
     await loadProducts();
 }
 
-
 if (document.readyState === "loading") {
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeApp
-    );
+    document.addEventListener("DOMContentLoaded", initializeApp);
 } else {
     initializeApp();
 }
