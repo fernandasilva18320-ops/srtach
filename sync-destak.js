@@ -1,5 +1,151 @@
-// Vercel Function: importa produtos do Grupo Destak para o Supabase.
-// Segredos ficam nas Environment Variables do Vercel, nunca no navegador.
+
+module.exports = async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Use POST.' });
+  }
+
+  const syncSecret = process.env.DESTAK_SYNC_SECRET;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!syncSecret || !supabaseUrl || !serviceKey) {
+    return res.status(500).json({
+      error: 'Variáveis do Vercel não configuradas.'
+    });
+  }
+
+  if (req.headers['x-sync-secret'] !== syncSecret) {
+    return res.status(401).json({ error: 'Não autorizado.' });
+  }
+
+  try {
+    // 1. Gerar token
+    const tokenResponse = await fetch(
+      'https://api.grupodestak.com/TKN'
+    );
+
+    const tokenText = await tokenResponse.text();
+
+    if (!tokenResponse.ok) {
+      throw new Error('Falha ao gerar token: ' + tokenText);
+    }
+
+    let token;
+    try {
+      token = JSON.parse(tokenText);
+    } catch {
+      token = tokenText;
+    }
+
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new Error('Token inválido.');
+    }
+
+    // 2. Buscar produtos
+    const response = await fetch(
+      'https://api.grupodestak.com/List-Produtos',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token.trim()}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          descricao: '',
+          codigo: ''
+        })
+      }
+    );
+
+    const responseText = await response.text();
+
+    if (!response.ok) {
+      throw new Error('Erro na API: ' + responseText.slice(0, 500));
+    }
+
+    const products = JSON.parse(responseText);
+
+    if (!Array.isArray(products)) {
+      throw new Error('A API não retornou uma lista.');
+    }
+
+    // 3. Preparar produtos para o Supabase
+    const rows = products
+      .filter(p => p && p.codigo != null)
+      .map(p => ({
+        name: String(
+          p.descricao || `Produto ${p.produto ?? p.codigo}`
+        ).trim(),
+        description: p.referencia
+          ? `Referência: ${p.referencia}`
+          : null,
+        category: 'Grupo Destak',
+        color: p.cor == null ? null : String(p.cor),
+        price: Number(p.preco1) || 0,
+        stock: Math.max(0, Math.floor(Number(p.saldo) || 0)),
+        image_url: null,
+        supplider_code: String(p.codigo),
+        active: (Number(p.saldo) || 0) > 0,
+        updated_at: new Date().toISOString()
+      }));
+
+    if (!rows.length) {
+      return res.status(200).json({
+        success: true,
+        received: products.length,
+        imported: 0,
+        message: 'Nenhum produto válido encontrado.'
+      });
+    }
+
+    // 4. Importar em lotes de 100
+    const dbUrl = supabaseUrl.replace(/\/$/, '');
+    let imported = 0;
+
+    for (let i = 0; i < rows.length; i += 100) {
+      const batch = rows.slice(i, i + 100);
+
+      const dbResponse = await fetch(
+        `${dbUrl}/rest/v1/products?on_conflict=supplider_code`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=minimal'
+          },
+          body: JSON.stringify(batch)
+        }
+      );
+
+      const dbText = await dbResponse.text();
+
+      if (!dbResponse.ok) {
+        throw new Error(
+          `Erro no lote ${Math.floor(i / 100) + 1}: ${dbText}`
+        );
+      }
+
+      imported += batch.length;
+    }
+
+    return res.status(200).json({
+      success: true,
+      received: products.length,
+      importedOrUpdated: imported,
+      message: 'Sincronização concluída.'
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+};
+
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
