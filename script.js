@@ -287,7 +287,7 @@ async function loadProducts() {
         return;
     }
 
-    setCatalogStatus("Carregando produtos...");
+    setCatalogStatus("Carregando produtos com fotos...");
 
     try {
         // 1. Buscar todos os produtos ativos
@@ -301,23 +301,92 @@ async function loadProducts() {
         if (productsError) throw productsError;
 
         const productList = Array.isArray(products) ? products : [];
-        const productIds = productList.map(product => product.id);
 
-        // 2. Buscar as fotos cadastradas na tabela product_images
-        let imageRows = [];
-
-        if (productIds.length > 0) {
-            const { data, error } = await supabaseClient
-                .from(PRODUCT_IMAGES_TABLE)
-                .select("product_id, image_url, position")
-                .in("product_id", productIds)
-                .order("position", { ascending: true });
-
-            if (error) throw error;
-
-            imageRows = Array.isArray(data) ? data : [];
+        if (productList.length === 0) {
+            allProducts = [];
+            filteredProducts = [];
+            renderCategoryButtons();
+            renderProducts([]);
+            setCatalogStatus("Nenhum produto ativo encontrado.");
+            return;
         }
 
+        // 2. Buscar as imagens separadamente
+        // Evita uma consulta muito grande com centenas de IDs
+        const { data: imageRowsData, error: imagesError } =
+            await supabaseClient
+                .from(PRODUCT_IMAGES_TABLE)
+                .select("product_id, image_url, position")
+                .order("position", { ascending: true });
+
+        if (imagesError) throw imagesError;
+
+        const imageRows = Array.isArray(imageRowsData)
+            ? imageRowsData
+            : [];
+
+        // 3. Organizar as imagens por produto
+        const imagesByProduct = new Map();
+
+        imageRows.forEach(image => {
+            const productId = String(image.product_id ?? "").trim();
+            const imageURL = String(image.image_url ?? "").trim();
+
+            if (!productId || !imageURL) return;
+
+            if (!imagesByProduct.has(productId)) {
+                imagesByProduct.set(productId, []);
+            }
+
+            imagesByProduct.get(productId).push(image);
+        });
+
+        // 4. Mostrar somente produtos ativos que possuem fotos
+        allProducts = productList
+            .map(product => {
+                const images =
+                    imagesByProduct.get(String(product.id)) || [];
+
+                const validImages = images
+                    .map(image => ({
+                        ...image,
+                        image_url: String(image.image_url ?? "").trim()
+                    }))
+                    .filter(image => Boolean(image.image_url));
+
+                return {
+                    ...product,
+                    images: validImages,
+                    image_url: validImages[0]?.image_url || ""
+                };
+            })
+            .filter(product => product.images.length > 0);
+
+        filteredProducts = [...allProducts];
+
+        renderCategoryButtons();
+        applyFilters();
+
+        setCatalogStatus(
+            allProducts.length > 0
+                ? `${allProducts.length} produto(s) com fotos disponíveis`
+                : "Nenhum produto ativo com foto cadastrada foi encontrado."
+        );
+
+    } catch (error) {
+        console.error("Erro ao carregar produtos e fotos:", error);
+
+        allProducts = [];
+        filteredProducts = [];
+
+        renderCategoryButtons();
+        renderProducts([]);
+
+        setCatalogStatus(
+            "Não foi possível carregar as fotos. Verifique a permissão de leitura da tabela product_images no Supabase."
+        );
+    }
+}
         // 3. Separar as fotos de cada produto
         const imagesByProduct = new Map();
 
