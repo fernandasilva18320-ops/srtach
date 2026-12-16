@@ -41,6 +41,13 @@ let selectedProduct = null;
 let selectedProductImages = [];
 let selectedProductImageIndex = 0;
 
+/* Frete (SuperFrete) */
+const SHIPPING_ENDPOINT = "/api/frete";
+let shippingCep = "";
+let shippingQuotes = [];
+let selectedShipping = null;
+let shippingRequestId = 0;
+
 /* 4. ELEMENTOS DO HTML */
 
 const elements = {
@@ -55,6 +62,12 @@ const elements = {
     cartItems: document.getElementById("cartItems"),
     cartSubtotal: document.getElementById("cartSubtotal"),
     checkoutButton: document.getElementById("checkoutButton"),
+    cartShipping: document.getElementById("cartShipping"),
+    cartTotal: document.getElementById("cartTotal"),
+    shippingCep: document.getElementById("shippingCep"),
+    shippingButton: document.getElementById("shippingButton"),
+    shippingMessage: document.getElementById("shippingMessage"),
+    shippingOptions: document.getElementById("shippingOptions"),
     productGrid: document.getElementById("productGrid"),
     catalogStatus: document.getElementById("catalogStatus"),
     emptyCatalog: document.getElementById("emptyCatalog"),
@@ -96,6 +109,8 @@ function setCatalogStatus(message) {
 }
 
 function saveCart() {
+    resetShipping(); // FRETE: o carrinho mudou, o frete precisa ser recalculado
+
     try {
         localStorage.setItem("srtaChicCart", JSON.stringify(cart));
     } catch (error) {
@@ -602,6 +617,22 @@ function renderCart() {
         elements.cartSubtotal.textContent = formatPrice(getCartTotal());
     }
 
+    /* FRETE: linhas de frete e total */
+    if (elementExists(elements.cartShipping)) {
+        elements.cartShipping.textContent = selectedShipping
+            ? formatPrice(selectedShipping.price)
+            : "A calcular";
+    }
+
+    if (elementExists(elements.cartTotal)) {
+        elements.cartTotal.textContent =
+            formatPrice(getCartTotal() + getShippingPrice());
+    }
+
+    if (elementExists(elements.shippingButton)) {
+        elements.shippingButton.disabled = !cart.length;
+    }
+
     if (!elementExists(elements.cartItems)) return;
 
     if (!cart.length) {
@@ -965,6 +996,163 @@ function closeProductModal() {
     selectedProductImageIndex = 0;
 }
 
+/* 13.1 FRETE (SuperFrete) */
+
+function getShippingPrice() {
+    return selectedShipping ? Number(selectedShipping.price) || 0 : 0;
+}
+
+function formatCepText(cep) {
+    const digits = String(cep ?? "").replace(/\D/g, "").slice(0, 8);
+
+    return digits.length > 5
+        ? `${digits.slice(0, 5)}-${digits.slice(5)}`
+        : digits;
+}
+
+function setShippingMessage(message, isError = false) {
+    if (!elementExists(elements.shippingMessage)) return;
+
+    elements.shippingMessage.textContent = message;
+    elements.shippingMessage.classList.toggle("error", isError);
+}
+
+function resetShipping() {
+    const hadShipping = shippingQuotes.length > 0;
+
+    shippingRequestId += 1; // ignora respostas de cálculos antigos
+    shippingQuotes = [];
+    selectedShipping = null;
+
+    if (elementExists(elements.shippingOptions)) {
+        elements.shippingOptions.innerHTML = "";
+    }
+
+    if (hadShipping) {
+        setShippingMessage(
+            "O carrinho mudou. Calcule o frete novamente.",
+            true
+        );
+    }
+}
+
+function renderShippingOptions() {
+    if (!elementExists(elements.shippingOptions)) return;
+
+    elements.shippingOptions.innerHTML = shippingQuotes
+        .map((option, index) => {
+            const company = option.company
+                ? ` · ${escapeHTML(option.company)}`
+                : "";
+
+            const days = option.days
+                ? `Chega em até ${escapeHTML(option.days)} dia(s) útil(eis)`
+                : "Prazo não informado";
+
+            return `
+                <label class="shipping-option">
+                    <input
+                        type="radio"
+                        name="shippingOption"
+                        value="${index}"
+                    >
+                    <span class="shipping-option-info">
+                        ${escapeHTML(option.label)}${company}
+                        <small>${days}</small>
+                    </span>
+                    <span class="shipping-option-price">
+                        ${formatPrice(option.price)}
+                    </span>
+                </label>
+            `;
+        })
+        .join("");
+}
+
+function selectShipping(index) {
+    const option = shippingQuotes[index];
+
+    if (!option) return;
+
+    selectedShipping = option;
+    renderCart();
+}
+
+async function calculateShipping() {
+    if (!cart.length) {
+        setShippingMessage("Adicione produtos ao carrinho.", true);
+        return;
+    }
+
+    const cep = elements.shippingCep.value.replace(/\D/g, "");
+
+    if (cep.length !== 8) {
+        setShippingMessage("Digite um CEP com 8 números.", true);
+        return;
+    }
+
+    const requestId = ++shippingRequestId;
+
+    elements.shippingButton.disabled = true;
+    shippingQuotes = [];
+    selectedShipping = null;
+    renderShippingOptions();
+    renderCart();
+    setShippingMessage("Calculando frete...");
+
+    try {
+        const response = await fetch(SHIPPING_ENDPOINT, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                cep,
+                itens: cart.map(item => ({
+                    id: item.id,
+                    quantidade: item.quantity
+                }))
+            })
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (requestId !== shippingRequestId) return; // carrinho mudou
+
+        if (!response.ok) {
+            throw new Error(data.error || "Falha ao calcular o frete.");
+        }
+
+        const options = Array.isArray(data.options) ? data.options : [];
+
+        if (!options.length) {
+            setShippingMessage(
+                "Nenhuma opção de entrega para esse CEP.",
+                true
+            );
+            return;
+        }
+
+        shippingCep = cep;
+        shippingQuotes = options;
+        setShippingMessage("Escolha a entrega:");
+        renderShippingOptions();
+
+    } catch (error) {
+        if (requestId !== shippingRequestId) return;
+
+        console.error("Erro ao calcular frete:", error);
+
+        setShippingMessage(
+            "Não foi possível calcular o frete agora. Tente novamente em instantes.",
+            true
+        );
+
+    } finally {
+        if (requestId === shippingRequestId) {
+            elements.shippingButton.disabled = !cart.length;
+        }
+    }
+}
+
 /* 14. PEDIDO PELO WHATSAPP */
 
 function createWhatsAppMessage() {
@@ -985,7 +1173,15 @@ function createWhatsAppMessage() {
     });
 
     message += "--------------------------\n";
-    message += `*Total: ${formatPrice(getCartTotal())}*\n\n`;
+    message += `Subtotal: ${formatPrice(getCartTotal())}\n`;
+
+    if (selectedShipping) {
+        message +=
+            `Frete (${selectedShipping.label}) — CEP ${formatCepText(shippingCep)}: ${formatPrice(selectedShipping.price)}\n`;
+    }
+
+    message +=
+        `*Total: ${formatPrice(getCartTotal() + getShippingPrice())}*\n\n`;
     message += "Gostaria de receber as informações para finalizar o pedido.";
 
     return message;
@@ -994,6 +1190,11 @@ function createWhatsAppMessage() {
 function checkoutViaWhatsApp() {
     if (!cart.length) {
         alert("Seu carrinho está vazio.");
+        return;
+    }
+
+    if (!selectedShipping) {
+        alert("Calcule o frete e escolha uma opção de entrega antes de continuar.");
         return;
     }
 
@@ -1111,6 +1312,36 @@ function setupEvents() {
             "click",
             checkoutViaWhatsApp
         );
+    }
+
+    /* FRETE: eventos */
+    if (elementExists(elements.shippingCep)) {
+        elements.shippingCep.addEventListener("input", () => {
+            elements.shippingCep.value =
+                formatCepText(elements.shippingCep.value);
+        });
+
+        elements.shippingCep.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                calculateShipping();
+            }
+        });
+    }
+
+    if (elementExists(elements.shippingButton)) {
+        elements.shippingButton.addEventListener(
+            "click",
+            calculateShipping
+        );
+    }
+
+    if (elementExists(elements.shippingOptions)) {
+        elements.shippingOptions.addEventListener("change", event => {
+            if (event.target.matches('input[name="shippingOption"]')) {
+                selectShipping(Number(event.target.value));
+            }
+        });
     }
 
     if (elementExists(elements.productSearch)) {
