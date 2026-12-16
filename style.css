@@ -1,7 +1,3 @@
-/* =========================================================
-   SRTA. CHIC — COISAS DA TATA
-   REDESIGN PREMIUM • RESPONSIVO • SEM ALTERAR O JAVASCRIPT
-========================================================= */
 
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&display=swap');
 
@@ -689,3 +685,25 @@ body.modal-open{overflow:hidden}
   .product-modal-details{padding:4px 2px 2px}
   .product-modal-title{font-size:27px}
 }
+
+/* =========================================================
+   FRETE (SuperFrete) — carrinho
+========================================================= */
+.cart-total-row-small{margin-bottom:10px;font-size:13px;color:var(--muted)}
+.cart-total-row-small strong{font-size:15px}
+.shipping-box{margin-bottom:18px}
+.shipping-label{display:block;margin-bottom:8px;color:var(--brown-dark);font-size:12px;font-weight:800}
+.shipping-form{display:flex;gap:8px}
+.shipping-form input{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);font:inherit;font-size:16px}
+.shipping-button{height:46px;padding:0 20px;border:1px solid var(--brown);border-radius:12px;background:transparent;color:var(--brown);font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:background var(--ease),color var(--ease)}
+.shipping-button:hover:not(:disabled){background:var(--brown);color:var(--white)}
+.shipping-button:disabled{opacity:.5;cursor:not-allowed}
+.shipping-message{min-height:16px;margin-top:8px;color:var(--muted);font-size:11px}
+.shipping-message.error{color:#b26c60}
+.shipping-options{display:grid;gap:8px;margin-top:8px}
+.shipping-option{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--white);cursor:pointer;transition:border-color var(--ease)}
+.shipping-option:has(input:checked){border-color:var(--brown)}
+.shipping-option input{accent-color:var(--brown)}
+.shipping-option-info{flex:1;min-width:0;font-size:13px;font-weight:600}
+.shipping-option-info small{display:block;margin-top:2px;color:var(--muted);font-size:11px;font-weight:400}
+.shipping-option-price{color:var(--brown-dark);font-size:13px;font-weight:800}
