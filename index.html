@@ -632,11 +632,54 @@
 
     <div class="cart-footer">
 
-      <div class="cart-total-row">
+      <!-- FRETE: início -->
+      <div class="shipping-box">
+
+        <label class="shipping-label" for="shippingCep">Calcular frete</label>
+
+        <div class="shipping-form">
+          <input
+            type="text"
+            id="shippingCep"
+            inputmode="numeric"
+            autocomplete="postal-code"
+            placeholder="Seu CEP"
+            maxlength="9"
+          >
+          <button type="button" class="shipping-button" id="shippingButton">
+            Calcular
+          </button>
+        </div>
+
+        <p class="shipping-message" id="shippingMessage" role="status"></p>
+
+        <div class="shipping-options" id="shippingOptions"></div>
+
+      </div>
+      <!-- FRETE: fim -->
+
+      <div class="cart-total-row cart-total-row-small">
 
         <span>Subtotal</span>
 
         <strong id="cartSubtotal">R$ 0,00</strong>
+
+      </div>
+
+      <!-- FRETE: linhas novas -->
+      <div class="cart-total-row cart-total-row-small">
+
+        <span>Frete</span>
+
+        <strong id="cartShipping">A calcular</strong>
+
+      </div>
+
+      <div class="cart-total-row">
+
+        <span>Total</span>
+
+        <strong id="cartTotal">R$ 0,00</strong>
 
       </div>
 
