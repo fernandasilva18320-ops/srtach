@@ -31,6 +31,12 @@ const PRODUCT_IMAGES_TABLE = "product_images";
 const CURRENCY_LOCALE = "pt-BR";
 const CURRENCY_CODE = "BRL";
 
+/* INTERRUPTOR DO PAGAMENTO ONLINE
+   false = o botão do carrinho continua enviando o pedido pelo WhatsApp (como antes)
+   true  = abre o formulário e leva ao pagamento (Stone / Pagar.me)
+   Troque para true SÓ quando as chaves estiverem configuradas na Vercel. */
+const ONLINE_CHECKOUT_ENABLED = true;
+
 /* 3. ESTADO DA APLICAÇÃO */
 
 let allProducts = [];
@@ -1211,6 +1217,220 @@ function checkoutViaWhatsApp() {
     );
 }
 
+/* 14B. CHECKOUT COM PAGAMENTO ONLINE (Pagar.me / Stone) */
+
+const CHECKOUT_API = "/api/create-order";
+
+function setCheckoutError(message) {
+    const box = document.getElementById("checkoutError");
+    if (!box) return;
+
+    box.textContent = message || "";
+    box.classList.toggle("hidden", !message);
+}
+
+function renderCheckoutSummary() {
+    const box = document.getElementById("checkoutSummary");
+    if (!box) return;
+
+    const rows = cart.map(item => `
+        <div class="checkout-summary-row">
+            <span>${escapeHTML(item.quantity)}x ${escapeHTML(item.name)}</span>
+            <strong>${formatPrice(Number(item.price) * Number(item.quantity))}</strong>
+        </div>
+    `).join("");
+
+    const company = selectedShipping && selectedShipping.company
+        ? ` · ${escapeHTML(selectedShipping.company)}`
+        : "";
+
+    box.innerHTML = `
+        ${rows}
+        <div class="checkout-summary-row">
+            <span>Subtotal</span>
+            <strong>${formatPrice(getCartTotal())}</strong>
+        </div>
+        <div class="checkout-summary-row">
+            <span>Frete (${escapeHTML(selectedShipping ? selectedShipping.label : "")}${company})</span>
+            <strong>${formatPrice(getShippingPrice())}</strong>
+        </div>
+        <div class="checkout-summary-row checkout-summary-total">
+            <span>Total</span>
+            <strong>${formatPrice(getCartTotal() + getShippingPrice())}</strong>
+        </div>
+    `;
+}
+
+function openCheckout() {
+    if (!cart.length) {
+        alert("Seu carrinho está vazio.");
+        return;
+    }
+
+    const modal = document.getElementById("checkoutModal");
+
+    // Pagamento online desligado, ou formulário ausente: WhatsApp como antes.
+    if (!ONLINE_CHECKOUT_ENABLED || !modal) {
+        checkoutViaWhatsApp();
+        return;
+    }
+
+    if (!selectedShipping) {
+        alert("Calcule o frete e escolha uma opção de entrega antes de continuar.");
+        return;
+    }
+
+    renderCheckoutSummary();
+    setCheckoutError("");
+
+    // O CEP da entrega é o mesmo do frete calculado (não pode ser trocado aqui).
+    const form = document.getElementById("checkoutForm");
+    form.elements.zip.value = formatCepText(shippingCep);
+    form.elements.zip.readOnly = true;
+    lookupCEP(shippingCep);
+
+    closeCart();
+
+    modal.classList.remove("hidden");
+    modal.classList.add("active");
+    document.body.classList.add("modal-open");
+}
+
+function closeCheckout() {
+    const modal = document.getElementById("checkoutModal");
+    if (!modal) return;
+
+    modal.classList.remove("active");
+    modal.classList.add("hidden");
+
+    // só libera a rolagem se o modal do produto também estiver fechado
+    if (!elementExists(elements.productModal) ||
+        elements.productModal.classList.contains("hidden")) {
+        document.body.classList.remove("modal-open");
+    }
+}
+
+async function lookupCEP(value) {
+    const zip = String(value ?? "").replace(/\D/g, "");
+    if (zip.length !== 8) return;
+
+    try {
+        const response = await fetch(`https://viacep.com.br/ws/${zip}/json/`);
+        const data = await response.json();
+        if (!data || data.erro) return;
+
+        const form = document.getElementById("checkoutForm");
+        const fill = (name, val) => {
+            const field = form.elements[name];
+            if (field && !field.value && val) field.value = val;
+        };
+
+        fill("street", data.logradouro);
+        fill("district", data.bairro);
+        fill("city", data.localidade);
+        fill("state", data.uf);
+    } catch (error) {
+        /* sem internet no ViaCEP: o cliente digita à mão */
+    }
+}
+
+async function submitCheckout(event) {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const button = form.querySelector("[data-checkout-submit]");
+    const data = new FormData(form);
+
+    // campo-armadilha para robôs (pessoas não veem nem preenchem)
+    if (data.get("website")) return;
+
+    setCheckoutError("");
+
+    if (!cart.length) {
+        setCheckoutError("Seu carrinho está vazio.");
+        return;
+    }
+
+    if (!selectedShipping) {
+        setCheckoutError("Volte ao carrinho e escolha a opção de entrega.");
+        return;
+    }
+
+    const payload = {
+        customer: {
+            name: data.get("name"),
+            email: data.get("email"),
+            phone: data.get("phone")
+        },
+        address: {
+            zip: data.get("zip"),
+            street: data.get("street"),
+            number: data.get("number"),
+            complement: data.get("complement"),
+            district: data.get("district"),
+            city: data.get("city"),
+            state: data.get("state")
+        },
+        // só ID e quantidade: o preço é calculado no servidor
+        items: cart.map(item => ({
+            id: String(item.id),
+            quantity: Number(item.quantity)
+        })),
+        // só a ESCOLHA do frete: o servidor confere o preço de novo
+        shipping: {
+            cep: shippingCep,
+            id: selectedShipping.id ?? null,
+            label: selectedShipping.label,
+            company: selectedShipping.company ?? null
+        }
+    };
+
+    const originalLabel = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Preparando pagamento...';
+
+    try {
+        const response = await fetch(CHECKOUT_API, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || !result.paymentUrl) {
+            throw new Error(
+                result.error || "Não foi possível finalizar o pedido agora."
+            );
+        }
+
+        window.location.href = result.paymentUrl;
+
+    } catch (error) {
+        setCheckoutError(error.message);
+        button.disabled = false;
+        button.innerHTML = originalLabel;
+    }
+}
+
+function setupCheckoutEvents() {
+    const form = document.getElementById("checkoutForm");
+    if (!form) return;
+
+    form.addEventListener("submit", submitCheckout);
+
+    document.getElementById("closeCheckout")
+        .addEventListener("click", closeCheckout);
+
+    document.getElementById("checkoutBackdrop")
+        .addEventListener("click", closeCheckout);
+
+    const whatsappAlt = document.getElementById("checkoutWhatsApp");
+    if (whatsappAlt) {
+        whatsappAlt.addEventListener("click", checkoutViaWhatsApp);
+    }
+}
+
 /* 15. MENSAGEM TEMPORÁRIA */
 
 function showTemporaryMessage(message) {
@@ -1310,7 +1530,7 @@ function setupEvents() {
     if (elementExists(elements.checkoutButton)) {
         elements.checkoutButton.addEventListener(
             "click",
-            checkoutViaWhatsApp
+            openCheckout
         );
     }
 
@@ -1490,6 +1710,7 @@ function setupEvents() {
 
         closeCart();
         closeProductModal();
+        closeCheckout();
         closeMobileMenu();
     });
 }
@@ -1518,6 +1739,7 @@ function setupScrollHeader() {
 async function initializeApp() {
     loadCart();
     setupEvents();
+    setupCheckoutEvents();
     setupScrollHeader();
     renderCart();
 

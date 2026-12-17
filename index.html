@@ -736,6 +736,121 @@
 
 
   <!-- ==============================
+       CHECKOUT (DADOS + PAGAMENTO)
+  =============================== -->
+
+  <div
+    class="modal hidden"
+    id="checkoutModal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="checkoutTitle"
+  >
+    <div class="modal-backdrop" id="checkoutBackdrop"></div>
+
+    <div class="modal-content checkout-content">
+
+      <button
+        type="button"
+        class="modal-close icon-button"
+        id="closeCheckout"
+        aria-label="Fechar"
+      >
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <div class="checkout-inner">
+
+        <span class="checkout-eyebrow">FINALIZAR PEDIDO</span>
+        <h2 id="checkoutTitle">Seus dados para entrega</h2>
+
+        <div class="checkout-summary" id="checkoutSummary"></div>
+
+        <form id="checkoutForm" novalidate>
+
+          <!-- armadilha para robôs: deixe vazio e escondido -->
+          <input type="text" name="website" tabindex="-1" autocomplete="off" class="checkout-trap" aria-hidden="true">
+
+          <div class="checkout-grid">
+            <label class="checkout-field checkout-span-2">
+              <span>Nome completo</span>
+              <input type="text" name="name" autocomplete="name" required maxlength="120">
+            </label>
+
+            <label class="checkout-field">
+              <span>E-mail</span>
+              <input type="email" name="email" autocomplete="email" required maxlength="160">
+            </label>
+
+            <label class="checkout-field">
+              <span>Telefone / WhatsApp (com DDD)</span>
+              <input type="tel" name="phone" autocomplete="tel" inputmode="tel" required maxlength="20">
+            </label>
+
+            <label class="checkout-field">
+              <span>CEP (o mesmo do frete)</span>
+              <input type="text" name="zip" inputmode="numeric" required maxlength="9" readonly>
+            </label>
+
+            <label class="checkout-field">
+              <span>Estado (UF)</span>
+              <input type="text" name="state" autocomplete="address-level1" required maxlength="2">
+            </label>
+
+            <label class="checkout-field checkout-span-2">
+              <span>Rua</span>
+              <input type="text" name="street" autocomplete="address-line1" required maxlength="160">
+            </label>
+
+            <label class="checkout-field">
+              <span>Número</span>
+              <input type="text" name="number" required maxlength="20">
+            </label>
+
+            <label class="checkout-field">
+              <span>Complemento (opcional)</span>
+              <input type="text" name="complement" maxlength="80">
+            </label>
+
+            <label class="checkout-field">
+              <span>Bairro</span>
+              <input type="text" name="district" required maxlength="80">
+            </label>
+
+            <label class="checkout-field">
+              <span>Cidade</span>
+              <input type="text" name="city" autocomplete="address-level2" required maxlength="80">
+            </label>
+          </div>
+
+          <p class="checkout-error hidden" id="checkoutError" role="alert"></p>
+
+          <button
+            type="submit"
+            class="button button-primary button-full"
+            data-checkout-submit
+          >
+            Ir para o pagamento
+            <i class="fa-solid fa-lock"></i>
+          </button>
+
+          <p class="checkout-note">
+            O pagamento é feito em ambiente seguro. O valor final (produtos + frete) é conferido pela loja antes da cobrança.
+          </p>
+
+          <button type="button" class="checkout-whatsapp" id="checkoutWhatsApp">
+            <i class="fa-brands fa-whatsapp"></i>
+            Prefiro pedir pelo WhatsApp
+          </button>
+
+        </form>
+
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==============================
        CONFIGURAÇÃO E JAVASCRIPT
   =============================== -->
 

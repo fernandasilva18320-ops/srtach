@@ -707,3 +707,31 @@ body.modal-open{overflow:hidden}
 .shipping-option-info{flex:1;min-width:0;font-size:13px;font-weight:600}
 .shipping-option-info small{display:block;margin-top:2px;color:var(--muted);font-size:11px;font-weight:400}
 .shipping-option-price{color:var(--brown-dark);font-size:13px;font-weight:800}
+
+/* =========================================================
+   CHECKOUT COM PAGAMENTO ONLINE
+========================================================= */
+.checkout-content{width:min(720px,100%);color:var(--ink)}
+.checkout-inner{padding:34px}
+.checkout-eyebrow{color:var(--gold);font-size:10px;font-weight:800;letter-spacing:1.5px}
+.checkout-inner h2{margin:8px 0 18px;font-family:'Playfair Display',serif;font-size:clamp(24px,4vw,32px);line-height:1.15;color:var(--ink)}
+.checkout-summary{margin-bottom:22px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--cream)}
+.checkout-summary-row{display:flex;justify-content:space-between;gap:14px;padding:6px 0;font-size:13px;color:var(--ink)}
+.checkout-summary-row span{min-width:0;overflow-wrap:anywhere}
+.checkout-summary-total{margin-top:6px;padding-top:10px;border-top:1px solid var(--line);font-size:15px}
+.checkout-summary-total strong{color:var(--brown-dark);font-size:18px}
+.checkout-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px}
+.checkout-span-2{grid-column:1 / -1}
+.checkout-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.checkout-field span{color:var(--brown-dark);font-size:11px;font-weight:700;letter-spacing:.3px}
+.checkout-field input{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);font-size:14px}
+.checkout-field input[readonly]{background:var(--cream);color:var(--muted)}
+.checkout-field input:focus{border-color:var(--gold);outline:0;box-shadow:0 0 0 3px rgba(189,148,91,.25)}
+.checkout-trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none}
+.checkout-error{margin-bottom:14px;padding:11px 14px;border-radius:12px;background:#fbe9e6;color:#9c3b2f;font-size:13px;font-weight:600}
+.checkout-note{margin-top:12px;color:var(--muted);font-size:11px;text-align:center}
+.checkout-whatsapp{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:14px;padding:10px;border:0;background:transparent;color:var(--brown);font-size:12px;font-weight:700;text-decoration:underline}
+@media(max-width:600px){
+  .checkout-inner{padding:20px 16px}
+  .checkout-grid{grid-template-columns:1fr}
+}
