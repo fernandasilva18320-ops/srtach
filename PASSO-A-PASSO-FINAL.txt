@@ -1,0 +1,215 @@
+SRTA. CHIC — PAGAMENTO ONLINE (STONE / PAGAR.ME) — PASSO A PASSO FINAL
+========================================================================
+Versão feita em cima do SEU projeto atual (com o frete SuperFrete).
+
+  FASE 1 — Deixar tudo pronto, SEM a chave        <- você está aqui
+  FASE 2 — Pegar a chave com a cliente (uma vez)
+  FASE 3 — Testar a chave no seu computador
+  FASE 4 — Ligar no site
+  FASE 5 — Primeira venda de verdade e conferência
+  Apêndice — Se algo der errado
+
+
+O QUE MUDOU EM RELAÇÃO AO SEU PROJETO
+-------------------------------------
+  index.html, script.js, style.css  -> SUBSTITUA pelos desta pasta
+        (já incluem o seu frete; só foi acrescentada a janela de checkout)
+  pedido.html                       -> NOVO
+  api/create-order.js, order-status.js, mock-pay.js, pagarme-webhook.js -> NOVOS
+  lib/shared.js, lib/payment.js     -> NOVOS (pasta "lib" ao lado de "api")
+  scripts/testar-pagarme.js         -> NOVO (só roda no seu computador)
+  supabase/01-pedidos.sql           -> roda uma vez no Supabase
+
+  NÃO mexa em: api/frete.js (o seu) e api/sync-destak.js. O checkout usa o
+  seu /api/frete para conferir o preço do frete no servidor.
+
+  SOBRE O SYNC DO DESTAK: você enviou 2 versões. Use a que tem a linha
+  "const productsByCode = new Map();" (a que remove códigos repetidos). A
+  outra pode dar erro no Supabase se o fornecedor mandar o mesmo código duas
+  vezes no mesmo lote.
+
+
+========================================================================
+FASE 1 — DEIXAR TUDO PRONTO (sem chave, sem a cliente)
+========================================================================
+
+1.1  Cópia de segurança
+     Copie a pasta inteira do projeto para outro lugar antes de começar.
+
+1.2  Supabase: criar as tabelas de pedidos
+     - https://supabase.com/dashboard > seu projeto > SQL Editor > New query
+     - Cole o conteúdo de supabase/01-pedidos.sql e clique em Run.
+     - Deve aparecer "Success". Em Table Editor surgem: orders, order_items,
+       payment_events.
+     - Se aparecer erro, copie a mensagem inteira e me mande.
+
+1.3  Copiar os arquivos para o projeto
+     - Substitua index.html, script.js e style.css.
+     - Adicione pedido.html na raiz.
+     - Adicione a pasta lib (ao lado de api) e os 4 arquivos novos dentro de api.
+     - A pasta scripts pode ficar no projeto (não atrapalha).
+     - Deploy como você já faz.
+
+1.4  Vercel: variáveis para o TESTE DE MENTIRINHA
+     https://vercel.com/dashboard > projeto > Settings > Environment Variables
+       Já devem existir: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+       e as do seu frete (token do SuperFrete etc.)
+       ADICIONE:  PAYMENT_PROVIDER = mock
+       ADICIONE:  SITE_URL = o endereço público do site (ex.: https://seusite.vercel.app)
+                  (o servidor usa isto para conferir o frete; sem https:// no
+                   começo ou com barra no final dá erro)
+     Novo deploy.
+
+     ATENÇÃO: se o seu site de teste for um endereço de "Preview" com
+     Deployment Protection ligada, a conferência do frete pode falhar (erro
+     401). Nesse caso teste pelo domínio de produção ou desligue a proteção
+     só durante o teste.
+
+1.5  Compra de teste (prova que tudo funciona sem chave)
+     a) Coloque um produto no carrinho.
+     b) Digite o CEP, clique Calcular e ESCOLHA o frete.
+     c) "Continuar para o checkout": aparece a janela com produtos, frete e total.
+     d) Preencha os dados (o CEP vem travado, igual ao do frete) > "Ir para o pagamento".
+     e) Página do pedido com aviso MODO DE TESTE > "Simular pagamento aprovado".
+     f) Supabase > orders: status = paid, shipping_cents preenchido,
+        total_cents = produtos + frete. products: estoque diminuiu.
+     (O teste baixa o estoque de verdade. Corrija à mão depois.)
+
+1.6  Se for PUBLICAR o site antes de ter a chave
+     a) Na Vercel, APAGUE a variável PAYMENT_PROVIDER.
+        NUNCA deixe "mock" em site público: qualquer pessoa "paga" de graça.
+     b) Em script.js troque
+          const ONLINE_CHECKOUT_ENABLED = true;
+        por
+          const ONLINE_CHECKOUT_ENABLED = false;
+        O carrinho volta a enviar o pedido pelo WhatsApp (com frete), como antes.
+     c) Novo deploy.
+
+   FIM DA FASE 1. Agora é só esperar a chave.
+
+
+========================================================================
+FASE 2 — PEGAR A CHAVE COM A CLIENTE (uma única vez, juntos)
+========================================================================
+Ela vende por link de pagamento no APP DA STONE. Para o site criar os links
+sozinho, ela precisa ter o acesso por API e gerar a chave.
+
+2.1  No computador, abram https://conta.stone.com.br (Dash Stone). Ela tenta
+     entrar com o mesmo acesso do app.
+2.2  Procurem no menu: "Chaves de Autenticação".
+2.3  SE EXISTIR:
+     - Ela cria a chave SECRETA (começa com sk_).
+     - COPIE NA HORA: depois de criada, a chave pode não aparecer de novo.
+     - Se houver modo TESTE, peçam também a sk_test_.
+     - NÃO mande a chave por WhatsApp/e-mail. Cole direto na Vercel, juntos.
+2.4  SE NÃO EXISTIR: ela chama o suporte da Stone (chat do app ou da Dash) e
+     envia:
+       "Olá! Eu vendo por link de pagamento e quero integrar o checkout da
+        Stone/Pagar.me ao site da minha loja. Preciso ativar o acesso por API
+        e gerar a minha chave secreta (Secret Key). Como faço isso?"
+     Outros canais: telefone 4004-1330 | e-mail relacionamento@pagar.me
+2.5  Perguntas para o suporte (anote as respostas):
+     [ ] Minha conta aceita Pix e cartão de crédito por API/checkout online?
+     [ ] Existe ambiente de teste (sandbox) e chave sk_test_ para mim?
+     [ ] Onde cadastro o webhook (aviso de pagamento) para o meu site?
+     [ ] A chave Pix da loja já está criada?
+
+
+========================================================================
+FASE 3 — TESTAR A CHAVE NO SEU COMPUTADOR
+========================================================================
+3.1  Instale o Node: https://nodejs.org (versão LTS).
+3.2  Abra o terminal dentro da pasta do projeto.
+3.3  Windows (PowerShell):
+         $env:PAGARME_SECRET_KEY="COLE_A_CHAVE_AQUI"
+         $env:PAGARME_BASE_URL="https://api.pagar.me/core/v5"
+         node scripts/testar-pagarme.js
+     Mac / Linux:
+         PAGARME_SECRET_KEY="COLE_A_CHAVE_AQUI" PAGARME_BASE_URL="https://api.pagar.me/core/v5" node scripts/testar-pagarme.js
+3.4  Esperado: ✔ 1) Chave aceita  e  ✔ 2) Link de pagamento criado.
+     (O link de teste vale R$ 5,00 e expira em 10 minutos. Não pague.)
+3.5  Se der ✘: me mande a mensagem (SEM a chave). Se der 401 com chave de TESTE,
+     tente PAGARME_BASE_URL = https://sdx-api.pagar.me/core/v5
+
+
+========================================================================
+FASE 4 — LIGAR NO SITE
+========================================================================
+4.1  Vercel > Settings > Environment Variables:
+       PAYMENT_PROVIDER       = pagarme      (troque de "mock")
+       PAGARME_SECRET_KEY     = (a chave sk_)
+       PAGARME_BASE_URL       = https://api.pagar.me/core/v5
+       PAGARME_WEBHOOK_TOKEN  = (uma senha longa que VOCÊ inventa, sem espaços)
+       SITE_URL               = (já cadastrado na 1.4)
+4.2  Webhook, no painel da Stone/Pagar.me (Desenvolvimento ou Configurações >
+     Webhooks):
+       URL:    https://SEU-SITE.vercel.app/api/pagarme-webhook?token=A_MESMA_SENHA
+       Evento: order.paid
+4.3  Em script.js: const ONLINE_CHECKOUT_ENABLED = true;
+4.4  Novo deploy.
+
+
+========================================================================
+FASE 5 — PRIMEIRA VENDA DE VERDADE E CONFERÊNCIA
+========================================================================
+5.1  Use um produto barato. Escolha frete, preencha, "Ir para o pagamento".
+5.2  Pague de verdade (Pix é o mais fácil). Peça estorno depois, se quiser.
+5.3  No Supabase > SQL Editor:
+       select id, status, customer_name, subtotal_cents, shipping_cents,
+              total_cents, paid_at
+       from orders order by created_at desc limit 5;
+
+       select created_at, event_type, note
+       from payment_events order by created_at desc limit 10;
+     Esperado: status = paid  e  note = "pago e estoque baixado".
+5.4  Se note = "pedido nosso NÃO encontrado — conferir payload":
+     é normal no 1º teste real (o formato do aviso só se confirma com um
+     pagamento de verdade). Rode:
+        select payload from payment_events order by created_at desc limit 1;
+     e me mande o resultado (sem chaves). Eu ajusto rápido. O dinheiro já
+     entrou na Stone; só o status no Supabase fica "pending".
+
+
+========================================================================
+CHECKLIST ANTES DE DIVULGAR
+========================================================================
+  [ ] PAYMENT_PROVIDER = pagarme (NÃO "mock")
+  [ ] Chave sk_ e PAGARME_BASE_URL de PRODUÇÃO na Vercel
+  [ ] Webhook de produção cadastrado
+  [ ] Uma venda real pequena paga e conferida (paid, frete, estoque)
+  [ ] Pix e cartão aparecem na página de pagamento
+  [ ] A cliente sabe onde ver os pedidos (Supabase > orders) e o dinheiro (app Stone)
+
+
+========================================================================
+APÊNDICE — SE ALGO DER ERRADO
+========================================================================
+"Calcule o frete e escolha uma opção de entrega"
+   -> Falta escolher o frete no carrinho antes do checkout.
+"Não foi possível conferir o frete agora"
+   -> /api/frete falhou quando o servidor foi conferir. Confira SITE_URL (sem
+      barra no final), a Deployment Protection do Vercel e os logs do projeto.
+"O frete mudou. Volte ao carrinho e calcule novamente"
+   -> O preço ou a opção mudou entre o cálculo e a compra. É esperado às vezes.
+"Pagamento online ainda não está disponível"
+   -> PAGARME_SECRET_KEY não está na Vercel, ou faltou novo deploy.
+"Não foi possível iniciar o pagamento agora"
+   -> Chave recusada ou link rejeitado. Rode a Fase 3 e veja os Logs da Vercel
+      ("Pagar.me recusou o link").
+Pedido pago na Stone, mas "pending" no Supabase
+   -> Webhook não chegou ou não reconheceu o pedido (Fase 5.4 e item 4.2).
+O checkout abre o WhatsApp em vez do formulário
+   -> ONLINE_CHECKOUT_ENABLED está false em script.js.
+Qualquer pessoa "paga" de graça
+   -> PAYMENT_PROVIDER está "mock" num site público. Troque para pagarme AGORA.
+Chave vazou (WhatsApp, e-mail, GitHub, print)
+   -> Gere uma chave NOVA no painel, troque na Vercel e apague a antiga.
+
+O QUE O PACOTE AINDA NÃO FAZ
+   - E-mail de confirmação ao cliente
+   - Etiqueta de frete automática (o frete é só cobrado; a postagem continua
+     como você faz hoje)
+   - Boleto (só cartão de crédito e Pix)
+   - Reserva de estoque antes do pagamento; o sync do Destak pode sobrescrever
+     o estoque que uma venda baixou
+   - Voltar sozinho ao site depois de pagar no Pagar.me
