@@ -52,6 +52,26 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  // FRETE FIXO (sem SuperFrete): um valor único, definido por você na Vercel.
+  // Serve para testar o pagamento real. Precisa de FRETE_MODO=fixo E FRETE_FIXO_VALOR (ex.: 1 ou 12,90).
+  // ATENÇÃO: com isto ligado, TODO cliente paga esse valor de frete. Para usar a SuperFrete,
+  // apague FRETE_MODO e FRETE_FIXO_VALOR na Vercel.
+  if (process.env.FRETE_MODO === 'fixo') {
+    const valor = Number(String(process.env.FRETE_FIXO_VALOR ?? '').replace(',', '.'));
+    if (process.env.FRETE_FIXO_VALOR && Number.isFinite(valor) && valor >= 0 && valor <= 500) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({
+        options: [{
+          id: 'fixo',
+          label: String(process.env.FRETE_FIXO_NOME || 'Frete fixo').slice(0, 60),
+          company: '',
+          days: null,
+          price: Math.round(valor * 100) / 100
+        }]
+      });
+    }
+  }
+
   const token = process.env.SUPERFRETE_TOKEN;
   const origem = digits(process.env.FRETE_CEP_ORIGEM);
   if (!token || origem.length !== 8) {
