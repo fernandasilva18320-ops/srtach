@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/sync-destak", "schedule": "0 9 * * *" }
+  ]
+}
