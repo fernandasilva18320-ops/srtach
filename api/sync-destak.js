@@ -89,10 +89,6 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // TEMPORÁRIO: mostra 3 itens da API e para aqui, sem gravar nada.
-    // Depois de copiar o resultado, APAGUE esta linha.
-    return res.status(200).json(sourceProducts.slice(0, 3));
-
     // 3. Organiza os produtos usando o código do fornecedor.
     // Remove códigos repetidos na própria resposta da API.
     const productsByCode = new Map();
