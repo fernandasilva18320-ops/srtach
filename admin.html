@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Painel de fotos | Srta. Chic</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#1b100c;color:#f7eee6;font-family:system-ui,Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;padding:18px}
+  h1{font-size:22px;margin-bottom:4px}
+  .sub{color:#c3aa97;font-size:13px;margin-bottom:16px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  input[type=password],input[type=search]{height:42px;padding:0 14px;border:1px solid #493126;border-radius:10px;background:#261710;color:#f7eee6;font-size:15px}
+  input[type=search]{flex:1;min-width:200px}
+  button,.pick{height:42px;padding:0 18px;border:0;border-radius:10px;background:#c69a6b;color:#1b100c;font-weight:700;font-size:14px;cursor:pointer;display:inline-flex;align-items:center}
+  button:disabled{opacity:.5;cursor:wait}
+  label.chk{display:flex;gap:8px;align-items:center;color:#e8d7c8;font-size:14px}
+  #msg{color:#e3c5a2;font-size:13px;margin-bottom:12px;min-height:18px}
+  #msg.err{color:#ff9d8e}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+  .card{background:#291a13;border:1px solid #493126;border-radius:16px;padding:14px}
+  .card h3{font-size:16px;margin-bottom:2px}
+  .meta{color:#c3aa97;font-size:12px;margin-bottom:8px}
+  .sizes{font-size:12px;color:#e3c5a2;margin-bottom:10px}
+  .thumbs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;min-height:62px}
+  .thumbs img{width:48px;height:62px;object-fit:cover;border-radius:6px;border:1px solid #493126}
+  .none{color:#ff9d8e;font-size:12px;align-self:center}
+  .status{font-size:12px;color:#e3c5a2;margin-top:8px;min-height:16px}
+  .status.err{color:#ff9d8e}
+  input[type=file]{display:none}
+  #login{max-width:420px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<h1>Painel de fotos</h1>
+<p class="sub">Escolha as fotos de cada peça e cor. Elas já ficam ligadas a todos os tamanhos e a peça sobe para o topo da loja.</p>
+
+<div id="login" class="bar">
+  <input type="password" id="pass" placeholder="Senha do painel" autocomplete="current-password">
+  <button id="enter">Entrar</button>
+</div>
+
+<div id="app" class="hidden">
+  <div class="bar">
+    <input type="search" id="q" placeholder="Buscar por nome ou código...">
+    <label class="chk"><input type="checkbox" id="onlyNo" checked> só peças sem foto</label>
+    <button id="reload">Atualizar lista</button>
+  </div>
+  <div id="count" class="sub"></div>
+  <div class="grid" id="grid"></div>
+</div>
+<div id="msg"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var pass = '';
+  var items = [];
+  var base = '';
+  var busy = false;
+
+  function msg(t, err) { $('msg').textContent = t || ''; $('msg').className = err ? 'err' : ''; }
+
+  function api(body) {
+    return fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-secret': pass },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || ('Erro ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function load() {
+    msg('Carregando peças...');
+    return api({ action: 'list' }).then(function (j) {
+      items = j.items || [];
+      base = j.publicBase || '';
+      $('login').classList.add('hidden');
+      $('app').classList.remove('hidden');
+      msg('');
+      render();
+    }).catch(function (e) {
+      msg(e.message, true);
+      if (/senha/i.test(e.message)) { sessionStorage.removeItem('adm'); }
+    });
+  }
+
+  function key(it) { return it.model_code + '|' + it.color; }
+
+  function drawThumbs(box, photos) {
+    box.innerHTML = '';
+    if (!photos.length) { box.appendChild(el('span', 'none', 'Sem fotos ainda')); return; }
+    photos.forEach(function (p) {
+      var img = document.createElement('img');
+      img.src = /^https?:/.test(p) ? p : base + encodeURI(p) + '?v=' + Date.now();
+      img.loading = 'lazy';
+      box.appendChild(img);
+    });
+  }
+
+  function makeCard(it) {
+    var card = el('div', 'card');
+    card.appendChild(el('h3', '', it.name + (it.color ? ' · ' + it.color : '')));
+    card.appendChild(el('div', 'meta', 'Código ' + it.model_code + ' · ' + it.stock_total + ' em estoque'));
+    card.appendChild(el('div', 'sizes', it.sizes.map(function (s) {
+      return (s.size || 'Único') + ' (' + s.stock + ')';
+    }).join('   ')));
+    var thumbs = el('div', 'thumbs');
+    drawThumbs(thumbs, it.photos);
+    card.appendChild(thumbs);
+
+    var input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.multiple = true;
+    var lab = el('label', 'pick', it.photos.length ? 'Trocar fotos' : 'Escolher fotos');
+    lab.appendChild(input);
+    card.appendChild(lab);
+    var st = el('div', 'status');
+    card.appendChild(st);
+
+    input.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(input.files || []);
+      input.value = '';
+      if (!files.length) return;
+      upload(it, files, thumbs, st, lab);
+    });
+    return card;
+  }
+
+  function render() {
+    var q = $('q').value.trim().toLowerCase();
+    var only = $('onlyNo').checked;
+    var list = items.filter(function (it) {
+      if (only && it.photos.length) return false;
+      if (!q) return true;
+      return (it.name + ' ' + it.model_code + ' ' + it.color).toLowerCase().indexOf(q) >= 0;
+    });
+    $('count').textContent = list.length + ' de ' + items.length + ' peças/cores com estoque';
+    var grid = $('grid');
+    grid.innerHTML = '';
+    list.slice(0, 120).forEach(function (it) { grid.appendChild(makeCard(it)); });
+    if (list.length > 120) $('count').textContent += ' (mostrando 120: use a busca)';
+  }
+
+  function toJpeg(file) {
+    return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+      var max = 1600;
+      var s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      var c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * s);
+      c.height = Math.round(bmp.height * s);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return new Promise(function (ok, bad) {
+        c.toBlob(function (b) {
+          if (!b) return bad(new Error('Não consegui ler a foto (use JPG ou PNG).'));
+          var fr = new FileReader();
+          fr.onload = function () { ok(fr.result); };
+          fr.onerror = function () { bad(new Error('Falha ao ler a foto.')); };
+          fr.readAsDataURL(b);
+        }, 'image/jpeg', 0.86);
+      });
+    });
+  }
+
+  function upload(it, files, thumbs, st, lab) {
+    if (busy) { st.textContent = 'Aguarde terminar o envio atual.'; st.className = 'status err'; return; }
+    files.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR', { numeric: true }); });
+    files = files.slice(0, 8);
+    busy = true;
+    lab.style.opacity = .5;
+    st.className = 'status';
+    var done = [];
+    var chain = Promise.resolve();
+    files.forEach(function (f, i) {
+      chain = chain.then(function () {
+        st.textContent = 'Enviando foto ' + (i + 1) + ' de ' + files.length + '...';
+        return toJpeg(f).then(function (data) {
+          return api({ action: 'photo', model_code: it.model_code, color: it.color, position: i + 1, data: data });
+        }).then(function (r) { done.push(r.path); });
+      });
+    });
+    chain.then(function () {
+      it.photos = done;
+      drawThumbs(thumbs, done);
+      st.textContent = 'Pronto! ' + done.length + ' foto(s) salvas. A peça já está no topo da loja.';
+    }).catch(function (e) {
+      st.textContent = 'Erro: ' + e.message;
+      st.className = 'status err';
+    }).then(function () { busy = false; lab.style.opacity = 1; });
+  }
+
+  $('enter').addEventListener('click', function () {
+    pass = $('pass').value;
+    if (!pass) return;
+    sessionStorage.setItem('adm', pass);
+    load();
+  });
+  $('pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('enter').click(); });
+  $('q').addEventListener('input', render);
+  $('onlyNo').addEventListener('change', render);
+  $('reload').addEventListener('click', load);
+
+  try { var saved = sessionStorage.getItem('adm'); if (saved) { pass = saved; load(); } } catch (e) {}
+})();
+</script>
+</body>
+</html>
