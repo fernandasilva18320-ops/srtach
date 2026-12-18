@@ -116,7 +116,7 @@ module.exports = async function handler(req, res) {
 
     // 1) Buscar produtos REAIS no Supabase
     const ids = [...v.qtyById.keys()];
-    const prod = await sb(`products?select=id,name,price,stock,active&id=in.(${ids.join(',')})`);
+    const prod = await sb(`products?select=id,name,price,stock,active,color,size&id=in.(${ids.join(',')})`);
     if (!prod.ok || !Array.isArray(prod.data)) {
       console.error('Erro ao ler produtos:', prod.status, prod.data);
       return res.status(502).json({ error: 'Não foi possível conferir os produtos agora.' });
@@ -136,7 +136,9 @@ module.exports = async function handler(req, res) {
       if (!Number.isFinite(unit) || unit <= 0) {
         return res.status(409).json({ error: `Produto "${p.name}" sem preço válido.` });
       }
-      items.push({ product_id: String(p.id), name: String(p.name).slice(0, 200), unit_price_cents: unit, quantity });
+      const extra = [p.color, p.size].map(x => String(x ?? '').trim()).filter(Boolean).join(' / ');
+      const fullName = extra ? `${p.name} (${extra})` : String(p.name);
+      items.push({ product_id: String(p.id), name: fullName.slice(0, 200), unit_price_cents: unit, quantity });
     }
 
     const subtotal = items.reduce((s, i) => s + i.unit_price_cents * i.quantity, 0);
