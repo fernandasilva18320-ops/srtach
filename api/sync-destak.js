@@ -59,13 +59,37 @@ module.exports = async function handler(req, res) {
       return null;
     };
 
+    // Vendas já pagas no site que o Grupo Destak ainda não descontou do saldo deles.
+    // O estoque do site = saldo do Destak - essas vendas (assim a sincronização
+    // não "devolve" para a vitrine peças que já foram vendidas).
+    const pendingByCode = new Map();
+    {
+      const dbUrl0 = supabaseUrl.replace(/\/$/, '');
+      const pr = await fetch(
+        `${dbUrl0}/rest/v1/products?select=supplier_code,sold_unsynced&sold_unsynced=gt.0&supplier_code=not.is.null`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (pr.ok) {
+        for (const r of await pr.json()) {
+          pendingByCode.set(String(r.supplier_code), Number(r.sold_unsynced) || 0);
+        }
+      } else {
+        const detail = (await pr.text()).slice(0, 300);
+        return res.status(502).json({
+          error: 'Não consegui ler as vendas pendentes. Rodou o SQL 02-estoque.sql?',
+          detail
+        });
+      }
+    }
+
     const productsByCode = new Map();
     for (const p of sourceProducts) {
       if (!p || p.codigo == null) continue;
       const supplierCode = String(p.codigo).trim();
       if (!supplierCode) continue;
 
-      const stock = Math.max(0, Math.floor(Number(p.saldo) || 0));
+      const supplierStock = Math.max(0, Math.floor(Number(p.saldo) || 0));
+      const stock = Math.max(0, supplierStock - (pendingByCode.get(supplierCode) || 0));
 
       productsByCode.set(supplierCode, {
         name: String(p.descricao || `Produto ${p.produto ?? p.codigo}`).trim(),
@@ -78,7 +102,8 @@ module.exports = async function handler(req, res) {
         model_code: pick(p.produto, p.referencia),
         size: pick(p.tamanho, p.tam, p.grade),
         raw: p,
-        active: stock > 0,
+        // "active" não é enviado: quem decide se aparece é o estoque (o site esconde
+        // modelos zerados) e uma peça desativada à mão continua desativada.
         updated_at: new Date().toISOString()
       });
     }
@@ -115,10 +140,39 @@ module.exports = async function handler(req, res) {
       processed += batch.length;
     }
 
+    // 5. A API do Destak só lista itens COM saldo. Quem sumiu da lista acabou lá:
+    //    zera o estoque no site (senão a vitrine continuaria vendendo peça que não existe).
+    const hdr = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
+    const seen = new Set(rows.map(r => r.supplier_code));
+    let zeroed = 0;
+    const allRes = await fetch(
+      `${dbUrl}/rest/v1/products?select=supplier_code&supplier_code=not.is.null&stock=gt.0&limit=10000`,
+      { headers: hdr }
+    );
+    if (allRes.ok) {
+      const missing = (await allRes.json())
+        .map(r => String(r.supplier_code))
+        .filter(code => !seen.has(code));
+      for (let i = 0; i < missing.length; i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        const list = chunk.map(c => `"${c.replace(/"/g, '')}"`).join(',');
+        const z = await fetch(
+          `${dbUrl}/rest/v1/products?supplier_code=in.(${encodeURIComponent(list)})`,
+          {
+            method: 'PATCH',
+            headers: { ...hdr, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({ stock: 0, updated_at: new Date().toISOString() })
+          }
+        );
+        if (z.ok) zeroed += chunk.length;
+      }
+    }
+
     return res.status(200).json({
       success: true,
       received: sourceProducts.length,
       importedOrUpdated: processed,
+      zeroedBecauseMissing: zeroed,
       message: 'Sincronização concluída. Imagens existentes foram preservadas.'
     });
   } catch (error) {
