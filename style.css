@@ -1,3 +1,4 @@
+
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,500;1,600&display=swap');
 
 :root{
@@ -750,3 +751,12 @@ body.modal-open{overflow:hidden}
   .checkout-form{padding:22px 18px}
   .checkout-field.half{grid-column:span 6}
 }
+
+/* ESTOQUE POR TAMANHO */
+.grade-qty{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;opacity:.8}
+.grade-chip.active .grade-qty{opacity:1}
+.modal-grade{display:grid;gap:10px;margin:14px 0}
+
+/* LEGIBILIDADE NO TEMA ESCURO: textos que usavam a cor escura do tema claro */
+.product-price,.product-modal-price,.cart-total-row strong,.cart-item-price,.shipping-option-price{color:var(--gold-light)}
+.shipping-label{color:var(--ink-2)}
