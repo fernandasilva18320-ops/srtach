@@ -1,4 +1,3 @@
-
 /* =========================================================
    SRTA. CHIC — SCRIPT PRINCIPAL
 ========================================================= */
@@ -30,12 +29,6 @@ const PRODUCTS_TABLE = "products";
 const PRODUCT_IMAGES_TABLE = "product_images";
 const CURRENCY_LOCALE = "pt-BR";
 const CURRENCY_CODE = "BRL";
-
-/* INTERRUPTOR DO PAGAMENTO ONLINE
-   false = o botão do carrinho continua enviando o pedido pelo WhatsApp (como antes)
-   true  = abre o formulário e leva ao pagamento (Stone / Pagar.me)
-   Troque para true SÓ quando as chaves estiverem configuradas na Vercel. */
-const ONLINE_CHECKOUT_ENABLED = true;
 
 /* 3. ESTADO DA APLICAÇÃO */
 
@@ -257,6 +250,9 @@ async function loadProducts() {
                     image_url: validImages[0]?.image_url || ""
                 };
             })
+            ;
+
+        allProducts = shareGroupImages(allProducts)
             .filter(product => product.images.length > 0);
 
         filteredProducts = [...allProducts];
@@ -405,8 +401,8 @@ function renderProducts(products) {
         elements.emptyCatalog.classList.add("hidden");
     }
 
-    elements.productGrid.innerHTML = products
-        .map(product => createProductCard(product))
+    elements.productGrid.innerHTML = groupProducts(products)
+        .map(group => createGroupCard(group))
         .join("");
 }
 
@@ -498,6 +494,259 @@ function createProductCard(product) {
     `;
 }
 
+/* 9.1 GRADE (MODELO > COR > TAMANHO) */
+
+const SIZE_ORDER = ["PP", "P", "M", "G", "GG", "XG", "XGG", "U", "UNICO", "ÚNICO"];
+const groupSelection = {};
+let currentGroups = new Map();
+
+function modelKey(product) {
+    const model = String(product.model_code ?? "").trim();
+    return model ? `m${model}` : `p${product.id}`;
+}
+
+function colorKey(value) {
+    return String(value ?? "").trim().toUpperCase();
+}
+
+function sizeRank(size) {
+    const text = String(size ?? "").trim().toUpperCase();
+    const index = SIZE_ORDER.indexOf(text);
+    if (index >= 0) return index;
+    const number = Number(text.replace(",", "."));
+    if (Number.isFinite(number)) return 100 + number;
+    return 1000;
+}
+
+function variantLabel(product) {
+    const extra = [product.color, product.size]
+        .map(value => String(value ?? "").trim())
+        .filter(Boolean)
+        .join(" / ");
+    return extra ? `${product.name} (${extra})` : String(product.name ?? "");
+}
+
+/* As fotos de uma cor valem para todos os tamanhos dessa cor. */
+function shareGroupImages(list) {
+    const byColor = new Map();
+
+    list.forEach(product => {
+        const model = String(product.model_code ?? "").trim();
+        if (!model || !product.images.length) return;
+        const key = `${model}|${colorKey(product.color)}`;
+        if (!byColor.has(key)) byColor.set(key, product.images);
+    });
+
+    return list.map(product => {
+        if (product.images.length) return product;
+        const model = String(product.model_code ?? "").trim();
+        if (!model) return product;
+        const shared = byColor.get(`${model}|${colorKey(product.color)}`);
+        if (!shared) return product;
+        return { ...product, images: shared, image_url: shared[0].image_url };
+    });
+}
+
+function groupProducts(products) {
+    const map = new Map();
+
+    products.forEach(product => {
+        const key = modelKey(product);
+        if (!map.has(key)) {
+            map.set(key, {
+                key,
+                name: product.name,
+                category: product.category,
+                description: product.description,
+                badge: product.badge,
+                variants: []
+            });
+        }
+        map.get(key).variants.push(product);
+    });
+
+    map.forEach(group => {
+        group.variants.sort((a, b) => sizeRank(a.size) - sizeRank(b.size));
+    });
+
+    currentGroups = map;
+    return [...map.values()];
+}
+
+function resolveGroupSelection(group) {
+    const inStock = variant => (Number(variant.stock) || 0) > 0;
+    const saved = groupSelection[group.key] || {};
+
+    const colors = [];
+    group.variants.forEach(variant => {
+        const color = String(variant.color ?? "").trim();
+        if (!colors.includes(color)) colors.push(color);
+    });
+
+    let color = colors.includes(saved.color) ? saved.color : null;
+    if (color === null) {
+        const withStock = group.variants.find(inStock);
+        color = withStock ? String(withStock.color ?? "").trim() : colors[0];
+    }
+
+    const inColor = group.variants.filter(
+        variant => String(variant.color ?? "").trim() === color
+    );
+
+    let variant = inColor.find(
+        item => String(item.id) === String(saved.variantId)
+    );
+    if (!variant) variant = inColor.find(inStock) || inColor[0];
+
+    return { colors, color, inColor, variant };
+}
+
+function createGroupCard(group) {
+    const { colors, color, inColor, variant } = resolveGroupSelection(group);
+
+    const key = escapeHTML(group.key);
+    const id = escapeHTML(variant.id);
+    const name = escapeHTML(group.name);
+    const description = escapeHTML(
+        group.description || "Confira os detalhes deste produto."
+    );
+    const category = escapeHTML(group.category || "Produto");
+    const badge = escapeHTML(group.badge || "");
+    const price = formatPrice(variant.price);
+    const stock = Number(variant.stock) || 0;
+    const imageURL = getProductImageURL(variant.image_url);
+
+    const imageHTML = imageURL
+        ? `
+            <img
+                src="${escapeHTML(imageURL)}"
+                alt="${name}"
+                class="product-image"
+                loading="lazy"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+            >
+            <div style="display:none;align-items:center;justify-content:center;width:100%;height:100%;min-height:180px;background:#eee1d4;color:#79503b;font-size:45px;">
+                <i class="fa-solid fa-bag-shopping"></i>
+            </div>
+        `
+        : getPlaceholderImage();
+
+    const badgeHTML = badge
+        ? `<span class="product-badge">${badge}</span>`
+        : "";
+
+    const colorsHTML = colors.some(Boolean)
+        ? `
+            <div class="grade-row" aria-label="Cores">
+                ${colors.filter(Boolean).map(item => `
+                    <button
+                        type="button"
+                        class="grade-chip ${item === color ? "active" : ""}"
+                        data-pick-color="${escapeHTML(item)}"
+                        data-group="${key}"
+                    >${escapeHTML(item)}</button>
+                `).join("")}
+            </div>
+        `
+        : "";
+
+    const sizesHTML = inColor.some(item => String(item.size ?? "").trim())
+        ? `
+            <div class="grade-row" aria-label="Tamanhos">
+                ${inColor.map(item => {
+                    const available = (Number(item.stock) || 0) > 0;
+                    const active = String(item.id) === String(variant.id);
+                    return `
+                        <button
+                            type="button"
+                            class="grade-chip grade-size ${active ? "active" : ""}"
+                            data-pick-size="${escapeHTML(item.id)}"
+                            data-group="${key}"
+                            ${available ? "" : "disabled"}
+                            title="${available ? "" : "Esgotado"}"
+                        >${escapeHTML(String(item.size ?? "").trim() || "Único")}</button>
+                    `;
+                }).join("")}
+            </div>
+        `
+        : "";
+
+    const stockHTML = stock > 0
+        ? `<div class="product-stock">Disponível: ${stock} unidade(s)</div>`
+        : `<div class="product-stock low">Produto esgotado</div>`;
+
+    return `
+        <article class="product-card" data-product-id="${id}" data-group-key="${key}">
+            <div
+                class="product-image-wrapper"
+                data-open-product="${id}"
+                role="button"
+                tabindex="0"
+                aria-label="Ver detalhes de ${name}"
+            >
+                ${badgeHTML}
+                ${imageHTML}
+            </div>
+
+            <div class="product-info">
+                <div class="product-category">${category}</div>
+                <h3 class="product-name">${name}</h3>
+                <p class="product-description">${description}</p>
+
+                ${colorsHTML}
+                ${sizesHTML}
+
+                <div class="product-bottom">
+                    <span class="product-price">${price}</span>
+
+                    <button
+                        type="button"
+                        class="product-add"
+                        data-add-product="${id}"
+                        aria-label="Adicionar ${name} ao carrinho"
+                        ${stock <= 0 ? "disabled" : ""}
+                    >
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                </div>
+
+                ${stockHTML}
+            </div>
+        </article>
+    `;
+}
+
+function refreshGroupCard(groupKey) {
+    const group = currentGroups.get(groupKey);
+    if (!group) return;
+
+    const cards = document.querySelectorAll("[data-group-key]");
+    cards.forEach(card => {
+        if (card.dataset.groupKey === groupKey) {
+            card.outerHTML = createGroupCard(group);
+        }
+    });
+}
+
+function pickGroupColor(groupKey, color) {
+    groupSelection[groupKey] = { color, variantId: null };
+    refreshGroupCard(groupKey);
+}
+
+function pickGroupSize(groupKey, variantId) {
+    const group = currentGroups.get(groupKey);
+    if (!group) return;
+    const variant = group.variants.find(
+        item => String(item.id) === String(variantId)
+    );
+    if (!variant) return;
+    groupSelection[groupKey] = {
+        color: String(variant.color ?? "").trim(),
+        variantId: variant.id
+    };
+    refreshGroupCard(groupKey);
+}
+
 /* 10. BUSCAR PRODUTO PELO ID */
 
 function findProductById(productId) {
@@ -557,7 +806,7 @@ function addToCart(productId, quantity = 1) {
     } else {
         cart.push({
             id: product.id,
-            name: product.name,
+            name: variantLabel(product),
             price: Number(product.price) || 0,
             quantity: Math.min(quantity, stock),
             image_url: product.image_url || "",
@@ -766,6 +1015,14 @@ function closeCart() {
 /* 13. MODAL DO PRODUTO — GALERIA DE IMAGENS */
 
 async function loadProductImages(product) {
+    if (Array.isArray(product.images) && product.images.length) {
+        selectedProductImages = product.images
+            .map(row => getProductImageURL(row.image_url))
+            .filter(Boolean);
+        selectedProductImageIndex = 0;
+        return;
+    }
+
     let imageRows = [];
 
     if (supabaseClient) {
@@ -894,7 +1151,7 @@ function renderProductGallery() {
                 </span>
 
                 <h2 class="product-modal-title">
-                    ${escapeHTML(product.name || "Produto")}
+                    ${escapeHTML(variantLabel(product) || "Produto")}
                 </h2>
 
                 <p class="product-modal-description">
@@ -1217,220 +1474,6 @@ function checkoutViaWhatsApp() {
     );
 }
 
-/* 14B. CHECKOUT COM PAGAMENTO ONLINE (Pagar.me / Stone) */
-
-const CHECKOUT_API = "/api/create-order";
-
-function setCheckoutError(message) {
-    const box = document.getElementById("checkoutError");
-    if (!box) return;
-
-    box.textContent = message || "";
-    box.classList.toggle("hidden", !message);
-}
-
-function renderCheckoutSummary() {
-    const box = document.getElementById("checkoutSummary");
-    if (!box) return;
-
-    const rows = cart.map(item => `
-        <div class="checkout-summary-row">
-            <span>${escapeHTML(item.quantity)}x ${escapeHTML(item.name)}</span>
-            <strong>${formatPrice(Number(item.price) * Number(item.quantity))}</strong>
-        </div>
-    `).join("");
-
-    const company = selectedShipping && selectedShipping.company
-        ? ` · ${escapeHTML(selectedShipping.company)}`
-        : "";
-
-    box.innerHTML = `
-        ${rows}
-        <div class="checkout-summary-row">
-            <span>Subtotal</span>
-            <strong>${formatPrice(getCartTotal())}</strong>
-        </div>
-        <div class="checkout-summary-row">
-            <span>Frete (${escapeHTML(selectedShipping ? selectedShipping.label : "")}${company})</span>
-            <strong>${formatPrice(getShippingPrice())}</strong>
-        </div>
-        <div class="checkout-summary-row checkout-summary-total">
-            <span>Total</span>
-            <strong>${formatPrice(getCartTotal() + getShippingPrice())}</strong>
-        </div>
-    `;
-}
-
-function openCheckout() {
-    if (!cart.length) {
-        alert("Seu carrinho está vazio.");
-        return;
-    }
-
-    const modal = document.getElementById("checkoutModal");
-
-    // Pagamento online desligado, ou formulário ausente: WhatsApp como antes.
-    if (!ONLINE_CHECKOUT_ENABLED || !modal) {
-        checkoutViaWhatsApp();
-        return;
-    }
-
-    if (!selectedShipping) {
-        alert("Calcule o frete e escolha uma opção de entrega antes de continuar.");
-        return;
-    }
-
-    renderCheckoutSummary();
-    setCheckoutError("");
-
-    // O CEP da entrega é o mesmo do frete calculado (não pode ser trocado aqui).
-    const form = document.getElementById("checkoutForm");
-    form.elements.zip.value = formatCepText(shippingCep);
-    form.elements.zip.readOnly = true;
-    lookupCEP(shippingCep);
-
-    closeCart();
-
-    modal.classList.remove("hidden");
-    modal.classList.add("active");
-    document.body.classList.add("modal-open");
-}
-
-function closeCheckout() {
-    const modal = document.getElementById("checkoutModal");
-    if (!modal) return;
-
-    modal.classList.remove("active");
-    modal.classList.add("hidden");
-
-    // só libera a rolagem se o modal do produto também estiver fechado
-    if (!elementExists(elements.productModal) ||
-        elements.productModal.classList.contains("hidden")) {
-        document.body.classList.remove("modal-open");
-    }
-}
-
-async function lookupCEP(value) {
-    const zip = String(value ?? "").replace(/\D/g, "");
-    if (zip.length !== 8) return;
-
-    try {
-        const response = await fetch(`https://viacep.com.br/ws/${zip}/json/`);
-        const data = await response.json();
-        if (!data || data.erro) return;
-
-        const form = document.getElementById("checkoutForm");
-        const fill = (name, val) => {
-            const field = form.elements[name];
-            if (field && !field.value && val) field.value = val;
-        };
-
-        fill("street", data.logradouro);
-        fill("district", data.bairro);
-        fill("city", data.localidade);
-        fill("state", data.uf);
-    } catch (error) {
-        /* sem internet no ViaCEP: o cliente digita à mão */
-    }
-}
-
-async function submitCheckout(event) {
-    event.preventDefault();
-
-    const form = event.currentTarget;
-    const button = form.querySelector("[data-checkout-submit]");
-    const data = new FormData(form);
-
-    // campo-armadilha para robôs (pessoas não veem nem preenchem)
-    if (data.get("website")) return;
-
-    setCheckoutError("");
-
-    if (!cart.length) {
-        setCheckoutError("Seu carrinho está vazio.");
-        return;
-    }
-
-    if (!selectedShipping) {
-        setCheckoutError("Volte ao carrinho e escolha a opção de entrega.");
-        return;
-    }
-
-    const payload = {
-        customer: {
-            name: data.get("name"),
-            email: data.get("email"),
-            phone: data.get("phone")
-        },
-        address: {
-            zip: data.get("zip"),
-            street: data.get("street"),
-            number: data.get("number"),
-            complement: data.get("complement"),
-            district: data.get("district"),
-            city: data.get("city"),
-            state: data.get("state")
-        },
-        // só ID e quantidade: o preço é calculado no servidor
-        items: cart.map(item => ({
-            id: String(item.id),
-            quantity: Number(item.quantity)
-        })),
-        // só a ESCOLHA do frete: o servidor confere o preço de novo
-        shipping: {
-            cep: shippingCep,
-            id: selectedShipping.id ?? null,
-            label: selectedShipping.label,
-            company: selectedShipping.company ?? null
-        }
-    };
-
-    const originalLabel = button.innerHTML;
-    button.disabled = true;
-    button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Preparando pagamento...';
-
-    try {
-        const response = await fetch(CHECKOUT_API, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-
-        const result = await response.json().catch(() => ({}));
-
-        if (!response.ok || !result.paymentUrl) {
-            throw new Error(
-                result.error || "Não foi possível finalizar o pedido agora."
-            );
-        }
-
-        window.location.href = result.paymentUrl;
-
-    } catch (error) {
-        setCheckoutError(error.message);
-        button.disabled = false;
-        button.innerHTML = originalLabel;
-    }
-}
-
-function setupCheckoutEvents() {
-    const form = document.getElementById("checkoutForm");
-    if (!form) return;
-
-    form.addEventListener("submit", submitCheckout);
-
-    document.getElementById("closeCheckout")
-        .addEventListener("click", closeCheckout);
-
-    document.getElementById("checkoutBackdrop")
-        .addEventListener("click", closeCheckout);
-
-    const whatsappAlt = document.getElementById("checkoutWhatsApp");
-    if (whatsappAlt) {
-        whatsappAlt.addEventListener("click", checkoutViaWhatsApp);
-    }
-}
-
 /* 15. MENSAGEM TEMPORÁRIA */
 
 function showTemporaryMessage(message) {
@@ -1530,7 +1573,7 @@ function setupEvents() {
     if (elementExists(elements.checkoutButton)) {
         elements.checkoutButton.addEventListener(
             "click",
-            openCheckout
+            checkoutViaWhatsApp
         );
     }
 
@@ -1659,6 +1702,20 @@ function setupEvents() {
     });
 
     document.addEventListener("click", event => {
+        const colorButton = event.target.closest("[data-pick-color]");
+
+        if (colorButton) {
+            pickGroupColor(colorButton.dataset.group, colorButton.dataset.pickColor);
+            return;
+        }
+
+        const sizeButton = event.target.closest("[data-pick-size]");
+
+        if (sizeButton) {
+            pickGroupSize(sizeButton.dataset.group, sizeButton.dataset.pickSize);
+            return;
+        }
+
         const addButton =
             event.target.closest("[data-add-product]");
 
@@ -1710,7 +1767,6 @@ function setupEvents() {
 
         closeCart();
         closeProductModal();
-        closeCheckout();
         closeMobileMenu();
     });
 }
@@ -1739,7 +1795,6 @@ function setupScrollHeader() {
 async function initializeApp() {
     loadCart();
     setupEvents();
-    setupCheckoutEvents();
     setupScrollHeader();
     renderCart();
 
