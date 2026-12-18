@@ -1474,6 +1474,207 @@ function checkoutViaWhatsApp() {
     );
 }
 
+/* 14.1 CHECKOUT PELO SITE (pedido gravado no Supabase) */
+
+/* true = compra pelo site | false = volta a enviar o pedido pelo WhatsApp */
+const ONLINE_CHECKOUT_ENABLED = true;
+const CREATE_ORDER_ENDPOINT = "/api/create-order";
+let checkoutSubmitting = false;
+
+function startCheckout() {
+    if (!cart.length) {
+        alert("Seu carrinho está vazio.");
+        return;
+    }
+
+    if (!selectedShipping) {
+        alert("Calcule o frete e escolha uma opção de entrega antes de continuar.");
+        return;
+    }
+
+    if (!ONLINE_CHECKOUT_ENABLED) {
+        checkoutViaWhatsApp();
+        return;
+    }
+
+    openCheckoutModal();
+}
+
+function renderCheckoutSummary() {
+    const box = document.getElementById("checkoutSummary");
+    if (!box) return;
+
+    const lines = cart.map(item => `
+        <div class="checkout-summary-line">
+            <span>${item.quantity}x ${escapeHTML(item.name)}</span>
+            <span>${formatPrice(Number(item.price) * Number(item.quantity))}</span>
+        </div>
+    `).join("");
+
+    const shippingName = selectedShipping
+        ? `Frete (${escapeHTML(selectedShipping.label)}${selectedShipping.company ? " · " + escapeHTML(selectedShipping.company) : ""})`
+        : "Frete";
+
+    box.innerHTML = `
+        ${lines}
+        <div class="checkout-summary-line">
+            <span>${shippingName}</span>
+            <span>${formatPrice(getShippingPrice())}</span>
+        </div>
+        <div class="checkout-summary-line checkout-summary-total">
+            <span>Total</span>
+            <span>${formatPrice(getCartTotal() + getShippingPrice())}</span>
+        </div>
+    `;
+}
+
+async function fillAddressFromCep(cep) {
+    try {
+        const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+        const data = await response.json();
+
+        if (!data || data.erro) return;
+
+        const setIfEmpty = (id, value) => {
+            const field = document.getElementById(id);
+            if (field && !field.value && value) field.value = value;
+        };
+
+        setIfEmpty("checkoutStreet", data.logradouro);
+        setIfEmpty("checkoutDistrict", data.bairro);
+        setIfEmpty("checkoutCity", data.localidade);
+        setIfEmpty("checkoutState", data.uf);
+    } catch (error) {
+        /* sem internet no ViaCEP: o cliente preenche à mão */
+    }
+}
+
+function openCheckoutModal() {
+    const modal = document.getElementById("checkoutModal");
+    if (!modal) return;
+
+    closeCart();
+    renderCheckoutSummary();
+
+    const zip = document.getElementById("checkoutZip");
+    if (zip) zip.value = formatCepText(shippingCep);
+
+    const errorBox = document.getElementById("checkoutError");
+    if (errorBox) errorBox.textContent = "";
+
+    modal.classList.remove("hidden");
+    modal.classList.add("active");
+    document.body.classList.add("modal-open");
+
+    fillAddressFromCep(String(shippingCep).replace(/\D/g, ""));
+}
+
+function closeCheckoutModal() {
+    const modal = document.getElementById("checkoutModal");
+    if (!modal) return;
+
+    modal.classList.remove("active");
+    modal.classList.add("hidden");
+    document.body.classList.remove("modal-open");
+}
+
+async function submitCheckout(event) {
+    event.preventDefault();
+
+    if (checkoutSubmitting) return;
+
+    const value = id =>
+        String(document.getElementById(id)?.value ?? "").trim();
+
+    const errorBox = document.getElementById("checkoutError");
+    const submit = document.getElementById("checkoutSubmit");
+    const setError = text => { if (errorBox) errorBox.textContent = text; };
+
+    setError("");
+
+    if (!cart.length || !selectedShipping) {
+        setError("Volte ao carrinho, calcule o frete e escolha a entrega.");
+        return;
+    }
+
+    const payload = {
+        customer: {
+            name: value("checkoutName"),
+            email: value("checkoutEmail"),
+            phone: value("checkoutPhone")
+        },
+        address: {
+            zip: String(shippingCep).replace(/\D/g, ""),
+            street: value("checkoutStreet"),
+            number: value("checkoutNumber"),
+            complement: value("checkoutComplement"),
+            district: value("checkoutDistrict"),
+            city: value("checkoutCity"),
+            state: value("checkoutState").toUpperCase()
+        },
+        items: cart.map(item => ({
+            id: String(item.id),
+            quantity: Number(item.quantity)
+        })),
+        shipping: {
+            cep: String(shippingCep).replace(/\D/g, ""),
+            id: selectedShipping.id ?? null,
+            label: selectedShipping.label,
+            company: selectedShipping.company ?? ""
+        }
+    };
+
+    checkoutSubmitting = true;
+    submit.disabled = true;
+    submit.textContent = "Enviando pedido...";
+
+    try {
+        const response = await fetch(CREATE_ORDER_ENDPOINT, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data.paymentUrl) {
+            throw new Error(
+                data.error || "Não foi possível finalizar o pedido agora."
+            );
+        }
+
+        window.location.href = data.paymentUrl;
+
+    } catch (error) {
+        console.error("Erro ao criar o pedido:", error);
+
+        setError(
+            error instanceof TypeError
+                ? "Sem conexão com a loja. Tente novamente."
+                : error.message
+        );
+
+        checkoutSubmitting = false;
+        submit.disabled = false;
+        submit.textContent = "Ir para o pagamento";
+    }
+}
+
+function setupCheckoutEvents() {
+    const form = document.getElementById("checkoutForm");
+    if (form) form.addEventListener("submit", submitCheckout);
+
+    const closeButton = document.getElementById("closeCheckoutModal");
+    if (closeButton) closeButton.addEventListener("click", closeCheckoutModal);
+
+    const backdrop = document.getElementById("checkoutBackdrop");
+    if (backdrop) backdrop.addEventListener("click", closeCheckoutModal);
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeCheckoutModal();
+    });
+}
+
 /* 15. MENSAGEM TEMPORÁRIA */
 
 function showTemporaryMessage(message) {
@@ -1573,7 +1774,7 @@ function setupEvents() {
     if (elementExists(elements.checkoutButton)) {
         elements.checkoutButton.addEventListener(
             "click",
-            checkoutViaWhatsApp
+            startCheckout
         );
     }
 
@@ -1795,6 +1996,7 @@ function setupScrollHeader() {
 async function initializeApp() {
     loadCart();
     setupEvents();
+    setupCheckoutEvents();
     setupScrollHeader();
     renderCart();
 
